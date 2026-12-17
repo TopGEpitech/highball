@@ -22,7 +22,9 @@ DXVK, MoltenVK, winetricks) are listed with their licences in `embedded/engine-m
 2. Renderer: highball-db's row, else MetalSharp's route (`dxmt`, `dxmt_32` to DXMT; `d3d9` to DXVK's
    Direct3D 9; `wine_bare` to Wine's own; `d3dmetal`, `vkd3d` to Mullion when installed, else the
    verdict `needs-newer`), else the default.
-3. Verdict: highball-db's status; a game known only to MetalSharp is `untested`.
+3. Verdict: what was seen on the shipped engine's family (docs/embedded.md lists the rules);
+   players' ratings come from highball-db's reports through `embedded/derive-compat-facts.py`. A
+   game known only to MetalSharp is `untested`.
 
 MetalSharp's table is AGPL-3.0. It is shipped as a separate data file with its licence; this
 project is GPL-3.0, and GPL-3.0 section 13 allows conveying it together with AGPL-3.0 material.

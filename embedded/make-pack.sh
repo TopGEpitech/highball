@@ -56,6 +56,9 @@ cp "$WORK/db/db/anticheat.json" "$WORK/db/db/anticheat.LICENSE" "$WORK/db/db/LIC
 cp -R "$WORK/db/db/derived" "$OUT/highball-db/db/derived"
 cp -R "$WORK/db/recipes" "$OUT/highball-db/recipes"
 cp "$WORK/db/LICENSE" "$OUT/highball-db/LICENSE"
+# Players' ratings, engines and renderers, and the engines recipes name, read once here rather than
+# from free text at every run (CC0, like the rows they come from).
+python3 "$ROOT/embedded/derive-compat-facts.py" "$WORK/db" "$OUT/highball-db/derived-embedded/compat-facts.json" >&2
 cp "$ROOT/embedded/engine-manifest.json" "$OUT/manifest/engine-manifest.json"
 # MetalSharp's route table (AGPL-3.0) and Obelisk's notes (GPL-3.0), each with its licence.
 cp -R "$ROOT/embedded/third-party" "$OUT/third-party"
@@ -77,7 +80,8 @@ Upstream project: https://github.com/gauthierpiarrette/highball
 
 Compatibility database: $DB_REPO
 Commit: $DB_SHA
-Licences: CC0-1.0 (highball-db/LICENSE, highball-db/db/LICENSE), MIT for the anti-cheat
+highball-db/derived-embedded/compat-facts.json is derived from it by embedded/derive-compat-facts.py.
+Licences: CC0-1.0 (highball-db/LICENSE, highball-db/db/LICENSE, and the derived file), MIT for the anti-cheat
 list derived from Are We Anti-Cheat Yet? (highball-db/db/anticheat.LICENSE), ODbL-1.0 for
 highball-db/db/derived (highball-db/db/derived/LICENSE).
 

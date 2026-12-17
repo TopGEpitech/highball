@@ -47,6 +47,9 @@ public enum Embedded {
         public var gameDB: URL { root.appending(path: "highball-db/db/games", directoryHint: .isDirectory) }
         public var anticheat: URL { root.appending(path: "highball-db/db/anticheat.json") }
         public var recipes: URL { root.appending(path: "highball-db/recipes", directoryHint: .isDirectory) }
+        /// Players' reports and the engines the database names, derived from highball-db when the
+        /// pack is built (embedded/derive-compat-facts.py).
+        public var compatFacts: URL { root.appending(path: "highball-db/derived-embedded/compat-facts.json") }
         /// MetalSharp's game-to-route table (AGPL-3.0), used when highball-db has no renderer.
         public var metalSharpRules: URL { root.appending(path: "third-party/metalsharp/mtsp-rules.toml") }
         /// The games Obelisk's notes say an anti-cheat blocks (GPL-3.0).

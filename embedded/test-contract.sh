@@ -90,6 +90,7 @@ run "steam-status" ok 'data=={"installed":True,"running":False,"loggedIn":False,
 run "games: sorted, 228980 left out" ok '[g["appid"] for g in data["games"]]==[105600,620,999001,999002,578080] and data["games"][1]["coverPath"].endswith("620/library_600x900.jpg") and data["games"][3]["updating"] and not data["games"][3]["ready"] and data["games"][0]["coverPath"] is None' games
 run "games: compat inside" ok 'data["games"][2]["compat"]["verdict"]=="blocked" and data["games"][2]["compat"]["anticheat"]=="Easy Anti-Cheat" and data["games"][1]["compat"]["verdict"]=="verified"' games
 run "compat: priorities" ok '[(i["appid"],i["verdict"],i["renderer"],i["reason"]) for i in data["items"]]==[(620,"verified","dxvk",None),(105600,"untested","dxmt",None),(578080,"blocked","dxmt","anticheat"),(999001,"blocked","dxmt","anticheat"),(1,"untested","dxmt",None)]' compat 620 105600 578080 999001 1
+run "compat: honest verdicts" ok '[(i["appid"],i["verdict"],i["reason"]) for i in data["items"]]==[(271590,"needs-newer","engine"),(1174180,"needs-newer","engine"),(1222670,"needs-newer","engine"),(21090,"needs-newer","reports"),(730,"verified",None),(3527290,"playable",None)]' compat 271590 1174180 1222670 21090 730 3527290
 run "launch: not installed" game-not-installed "" launch 424242
 run "launch: still updating" game-not-installed "" launch 999002
 run "launch: blocked" game-blocked "" launch 578080

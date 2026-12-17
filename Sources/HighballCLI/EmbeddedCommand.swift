@@ -279,23 +279,29 @@ struct EmbeddedContext: Sendable {
         let anticheat: AnticheatDB
         let rules: MetalSharpRules
         let obelisk: ObeliskBlocked
+        let facts: CompatFacts
     }
 
     func sources() -> Sources {
         Sources(db: gameDB, anticheat: anticheat,
                 rules: pack.map { MetalSharpRules(file: $0.metalSharpRules) } ?? MetalSharpRules(rules: [:]),
-                obelisk: pack.map { ObeliskBlocked(file: $0.obeliskBlocked) } ?? ObeliskBlocked(rows: []))
+                obelisk: pack.map { ObeliskBlocked(file: $0.obeliskBlocked) } ?? ObeliskBlocked(rows: []),
+                facts: pack.map { CompatFacts(file: $0.compatFacts) } ?? CompatFacts(games: [:]))
     }
 
     /// `folder`: the installed game, looked into for Easy Anti-Cheat.
     func compat(_ appid: Int, engine: InstalledEngine? = nil, sources given: Sources? = nil, folder: URL? = nil) -> CompatVerdict {
         let src = given ?? sources()
-        let available = renderers(engine: engine ?? self.engine())
+        let installed = engine ?? self.engine()
+        let available = renderers(engine: installed)
+        // The family of the engine this pack ships: the installed one, else the manifest's.
+        let family = EngineFamily.of(installed?.id ?? (try? manifest().id))
         let eac = folder.flatMap { EasyAntiCheatScan.bootstrapper(in: $0) }
         if let eac { embeddedLog("app \(appid): Easy Anti-Cheat bootstrapper \(eac)") }
         return EmbeddedCompat.verdict(appid: appid, entry: src.db[appid], anticheat: src.anticheat[appid],
                                       available: available, direct3D12: Embedded.direct3D12Renderer,
-                                      rule: src.rules[appid], obelisk: src.obelisk[appid], easyAntiCheat: eac != nil)
+                                      rule: src.rules[appid], obelisk: src.obelisk[appid], easyAntiCheat: eac != nil,
+                                      facts: src.facts[appid], engineFamily: family)
     }
 
     // MARK: doctor
