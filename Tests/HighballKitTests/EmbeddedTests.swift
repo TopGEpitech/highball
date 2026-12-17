@@ -63,8 +63,9 @@ final class EmbeddedEventTests: XCTestCase {
 
 final class EmbeddedCompatTests: XCTestCase {
     private func row(_ status: String, renderer: Renderer? = nil, anticheat: GameDBEntry.AnticheatInfo? = nil,
-                     rendererMinMacOS: String? = nil, rendererBelow: Renderer? = nil) -> GameDBEntry {
+                     rendererMinMacOS: String? = nil, rendererBelow: Renderer? = nil, verifiedOn engine: String? = nil) -> GameDBEntry {
         var json: [String: Any] = ["id": "g", "title": "G", "steam_appid": 1, "status": status]
+        if let engine { json["verified"] = ["engine": engine] }
         if let renderer { json["renderer"] = renderer.rawValue }
         if let rendererMinMacOS { json["rendererMinMacOS"] = rendererMinMacOS }
         if let rendererBelow { json["rendererBelow"] = rendererBelow.rawValue }
@@ -80,10 +81,17 @@ final class EmbeddedCompatTests: XCTestCase {
         XCTAssertEqual(v.json.encoded, #"{"appid":9,"verdict":"untested","renderer":"dxmt","reason":null,"anticheat":null}"#)
     }
 
+    private let ours = "x64-sikarugir10.0_6"
+    private func good(_ renderer: String?, _ engine: String? = "x64-sikarugir10.0_6", rating: Int = 5) -> CompatFacts.Report {
+        CompatFacts.Report(rating: rating, engine: engine, renderer: renderer)
+    }
+
     func testVerifiedAndPlayableKeepTheRowsMode() {
-        XCTAssertEqual(EmbeddedCompat.verdict(appid: 1, entry: row("verified-local", renderer: .dxvk), anticheat: nil, available: all).verdict, .verified)
-        XCTAssertEqual(EmbeddedCompat.verdict(appid: 1, entry: row("verified-local", renderer: .dxvk), anticheat: nil, available: all).renderer, "dxvk")
-        let community = EmbeddedCompat.verdict(appid: 1, entry: row("community", renderer: .wined3d), anticheat: nil, available: all)
+        let verified = EmbeddedCompat.verdict(appid: 1, entry: row("verified-local", renderer: .dxvk, verifiedOn: "x64-sikarugir10.0_6-r21"),
+                                              anticheat: nil, available: all, engineFamily: ours)
+        XCTAssertEqual(verified, CompatVerdict(appid: 1, verdict: .verified, renderer: "dxvk", reason: nil, anticheat: nil))
+        let community = EmbeddedCompat.verdict(appid: 1, entry: row("community", renderer: .wined3d), anticheat: nil, available: all,
+                                               facts: .init(reports: [good("wined3d")]), engineFamily: ours)
         XCTAssertEqual(community.verdict, .playable)
         XCTAssertEqual(community.renderer, "wined3d")
         XCTAssertEqual(EmbeddedCompat.verdict(appid: 1, entry: row("reported-upstream"), anticheat: nil, available: all).renderer, "dxmt",
@@ -94,7 +102,7 @@ final class EmbeddedCompatTests: XCTestCase {
         // DXMT needs macOS 15: on 14 the engine offers DXVK first.
         let v = EmbeddedCompat.verdict(appid: 1, entry: row("community", renderer: .dxmt), anticheat: nil, available: ["dxvk", "wined3d"])
         XCTAssertEqual(v.renderer, "dxvk")
-        XCTAssertEqual(v.verdict, .playable)
+        XCTAssertEqual(v.verdict, .untested, "no player rated it on what this Mac can run")
         let gated = EmbeddedCompat.verdict(appid: 1, entry: row("community", renderer: .dxmt, rendererMinMacOS: "15.0", rendererBelow: .wined3d),
                                            anticheat: nil, available: all, macOSMajor: 14)
         XCTAssertEqual(gated.renderer, "wined3d", "the row's own rule for older macOS applies")
@@ -124,7 +132,7 @@ final class EmbeddedCompatTests: XCTestCase {
         let warning = AnticheatDB.Row(title: "Y", anticheats: ["Easy Anti-Cheat"], steam_appid: 6, macVerdict: "warning")
         let warned = EmbeddedCompat.verdict(appid: 6, entry: row("community", anticheat: GameDBEntry.AnticheatInfo(names: ["easy anti-cheat"], macVerdict: "warning", note: nil)),
                                             anticheat: warning, available: all)
-        XCTAssertEqual(warned.verdict, .playable, "a warning names the anti-cheat without blocking")
+        XCTAssertEqual(warned.verdict, .untested, "a warning names the anti-cheat without blocking")
         XCTAssertNil(warned.reason)
         XCTAssertEqual(warned.anticheat, "easy anti-cheat", "the same system is named once")
     }
@@ -349,9 +357,10 @@ final class EmbeddedSourcesTests: XCTestCase {
         let onlyRule = EmbeddedCompat.verdict(appid: 1, entry: nil, anticheat: nil, available: all, rule: d3d9)
         XCTAssertEqual(onlyRule, CompatVerdict(appid: 1, verdict: .untested, renderer: "dxvk", reason: nil, anticheat: nil),
                        "MetalSharp gives the route, not a verdict")
-        XCTAssertEqual(EmbeddedCompat.verdict(appid: 1, entry: row("verified-local"), anticheat: nil, available: all, rule: d3d9),
-                       CompatVerdict(appid: 1, verdict: .verified, renderer: "dxvk", reason: nil, anticheat: nil),
-                       "a row without a renderer takes MetalSharp's route and keeps its own verdict")
+        XCTAssertEqual(EmbeddedCompat.verdict(appid: 1, entry: row("community"), anticheat: nil, available: all, rule: d3d9,
+                                              facts: .init(reports: [.init(rating: 5, engine: nil, renderer: "dxvk")]), engineFamily: "x64-sikarugir10.0_6"),
+                       CompatVerdict(appid: 1, verdict: .playable, renderer: "dxvk", reason: nil, anticheat: nil),
+                       "a row without a renderer takes MetalSharp's route")
         let d3d12 = MetalSharpRules.Rule(pipeline: "vkd3d", name: nil)
         XCTAssertEqual(EmbeddedCompat.verdict(appid: 1, entry: nil, anticheat: nil, available: all, direct3D12: "mullion", rule: d3d12).verdict, .needsNewer)
         XCTAssertEqual(EmbeddedCompat.verdict(appid: 1, entry: nil, anticheat: nil, available: all + ["mullion"], direct3D12: "mullion", rule: d3d12),
@@ -365,8 +374,8 @@ final class EmbeddedSourcesTests: XCTestCase {
                        "Obelisk's list blocks even a row that says it plays")
         XCTAssertEqual(EmbeddedCompat.verdict(appid: 2, entry: nil, anticheat: nil, available: all, easyAntiCheat: true),
                        CompatVerdict(appid: 2, verdict: .blocked, renderer: "dxmt", reason: "anticheat", anticheat: "Easy Anti-Cheat"))
-        let plays = EmbeddedCompat.verdict(appid: 2, entry: row("verified-local", renderer: .dxvk), anticheat: nil, available: all, easyAntiCheat: true)
-        XCTAssertEqual(plays.verdict, .verified, "highball-db saying the game plays beats the files on disk")
+        let plays = EmbeddedCompat.verdict(appid: 2, entry: row("community", renderer: .dxvk), anticheat: nil, available: all, easyAntiCheat: true)
+        XCTAssertNotEqual(plays.verdict, .blocked, "highball-db saying the game plays beats the files on disk")
         XCTAssertEqual(plays.anticheat, "Easy Anti-Cheat", "and the anti-cheat is still named")
         XCTAssertEqual(EmbeddedCompat.verdict(appid: 2, entry: row("blocked-publisher"), anticheat: nil, available: all,
                                               rule: MetalSharpRules.Rule(pipeline: "dxmt", name: nil)).verdict, .blocked)
@@ -596,5 +605,116 @@ final class EmbeddedSteamFolderTests: XCTestCase {
         ProcessTable.terminate(pids, grace: 2)
         p.waitUntilExit()
         XCTAssertFalse(SessionWatch.isAlive(session, ps: SessionWatch.currentProcessList()))
+    }
+}
+
+/// The verdicts promise no more than what was seen (rules in EmbeddedCompat.verdict), on the
+/// engine family the manifest ships, read from the manifest.
+final class EmbeddedVerdictRulesTests: XCTestCase {
+    private var repo: URL { URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent() }
+    private let all = ["dxmt", "dxvk", "wined3d"]
+    private var ours: String { EngineFamily.of(try! EngineManifest.load(from: repo.appending(path: "embedded/engine-manifest.json")).id)! }
+    private func entry(_ json: String) -> GameDBEntry { try! JSONDecoder().decode(GameDBEntry.self, from: Data(json.utf8)) }
+    private func report(_ rating: Int, _ engine: String?, _ renderer: String?) -> CompatFacts.Report { .init(rating: rating, engine: engine, renderer: renderer) }
+
+    func testEngineFamilies() {
+        XCTAssertEqual(ours, "x64-sikarugir10.0_6", "read from the manifest the pack ships")
+        XCTAssertEqual(EngineFamily.of("x64-sikarugir10.0_6-embedded-r30"), "x64-sikarugir10.0_6")
+        XCTAssertEqual(EngineFamily.of("x64-crossover26.3-r15"), "x64-crossover26.3")
+        XCTAssertEqual(EngineFamily.of("arm64-wine11.18-r5"), "arm64-wine11.18")
+        XCTAssertNil(EngineFamily.of("No idea sorry"))
+        XCTAssertNil(EngineFamily.of(nil))
+    }
+
+    func testRule1VerifiedOnlyOnThisFamilyWithTheRendererUsed() {
+        let row = entry(#"{"id":"p","title":"P","steam_appid":620,"status":"verified-local","renderer":"dxvk","verified":{"engine":"x64-sikarugir10.0_6-r1"}}"#)
+        XCTAssertEqual(EmbeddedCompat.verdict(appid: 620, entry: row, anticheat: nil, available: all, engineFamily: ours).verdict, .verified)
+        XCTAssertEqual(EmbeddedCompat.verdict(appid: 620, entry: row, anticheat: nil, available: all, engineFamily: "x64-crossover26.3").verdict, .needsNewer,
+                       "the same row read by a pack shipping another engine")
+        XCTAssertNotEqual(EmbeddedCompat.verdict(appid: 620, entry: row, anticheat: nil, available: ["dxmt", "wined3d"], engineFamily: ours).verdict, .verified,
+                          "verified with DXVK, launched with something else: not verified")
+        let noEngine = entry(#"{"id":"k","title":"PEAK","steam_appid":3527290,"status":"verified-local","renderer":"dxvk"}"#)
+        XCTAssertEqual(EmbeddedCompat.verdict(appid: 3527290, entry: noEngine, anticheat: nil, available: all, engineFamily: ours).verdict, .untested,
+                       "a verification that names no engine is not ours")
+    }
+
+    func testRule2AnotherEngineNeedsNewer() {
+        // GTA V: verified on Wine 11, its launcher's recipe asks for Wine 11, which this pack does not ship.
+        let gta = entry(#"{"id":"grand-theft-auto-v","title":"GTA V","steam_appid":271590,"status":"verified-local","renderer":"dxmt","verified":{"engine":"x64-crossover26.3-r15"},"launchArgs":["-nobattleye"]}"#)
+        let gtaFacts = CompatFacts.Game(reports: [report(5, ours, "dxmt"), report(5, "x64-crossover26.3", "dxmt")], verifiedEngine: "x64-crossover26.3",
+                                        recipeEngine: "x64-crossover26.3", launcherEngine: "x64-crossover26.3")
+        XCTAssertEqual(EmbeddedCompat.verdict(appid: 271590, entry: gta, anticheat: nil, available: all, facts: gtaFacts, engineFamily: ours),
+                       CompatVerdict(appid: 271590, verdict: .needsNewer, renderer: "dxmt", reason: "engine", anticheat: nil),
+                       "its launcher needs another engine: one player's report does not make a fresh setup work")
+        // RDR2: verified and rated only on Wine 11.
+        let rdr2 = entry(#"{"id":"red-dead-redemption-2","title":"RDR2","steam_appid":1174180,"status":"verified-local","renderer":"dxmt","verified":{"engine":"x64-crossover26.3-r15"}}"#)
+        let rdr2Facts = CompatFacts.Game(reports: [report(5, "x64-crossover26.3", "dxmt"), report(4, "x64-crossover26.3", "dxvk")],
+                                         verifiedEngine: "x64-crossover26.3", recipeEngine: "x64-crossover26.3")
+        XCTAssertEqual(EmbeddedCompat.verdict(appid: 1174180, entry: rdr2, anticheat: nil, available: all, facts: rdr2Facts, engineFamily: ours).reason, "engine")
+        // The Last Flame: only a recipe on Wine 11.
+        let flame = entry(#"{"id":"the-last-flame","title":"The Last Flame","steam_appid":1830970,"status":"verified-local","renderer":"dxmt","verified":{"engine":"x64-crossover26.3-r11"}}"#)
+        XCTAssertEqual(EmbeddedCompat.verdict(appid: 1830970, entry: flame, anticheat: nil, available: all,
+                                              facts: .init(recipeEngine: "x64-crossover26.3"), engineFamily: ours).verdict, .needsNewer)
+        // A recipe for another engine, but players rated it well here: proof wins.
+        let proved = EmbeddedCompat.verdict(appid: 5, entry: entry(#"{"id":"x","title":"X","steam_appid":5,"status":"community","renderer":"dxmt"}"#),
+                                            anticheat: nil, available: all,
+                                            facts: .init(reports: [report(4, ours, "dxmt")], recipeEngine: "x64-crossover26.3"), engineFamily: ours)
+        XCTAssertEqual(proved.verdict, .playable)
+    }
+
+    func testRule3PoorReportsNeedNewer() {
+        let row = entry(#"{"id":"x","title":"X","steam_appid":7,"status":"community","renderer":"dxmt"}"#)
+        XCTAssertEqual(EmbeddedCompat.verdict(appid: 7, entry: row, anticheat: nil, available: all,
+                                              facts: .init(reports: [report(2, ours, "dxmt"), report(1, nil, nil)]), engineFamily: ours),
+                       CompatVerdict(appid: 7, verdict: .needsNewer, renderer: "dxmt", reason: "reports", anticheat: nil))
+        XCTAssertEqual(EmbeddedCompat.verdict(appid: 7, entry: row, anticheat: nil, available: all,
+                                              facts: .init(reports: [report(2, ours, "dxmt"), report(3, ours, "dxmt")]), engineFamily: ours).verdict, .untested,
+                       "a 3 is above 2 but not a 4: neither poor nor playable")
+    }
+
+    func testRule4PlayableNeedsAGoodRatingOnThisFamilyWithARendererWeHave() {
+        let row = entry(#"{"id":"x","title":"X","steam_appid":8,"status":"community","renderer":"dxmt"}"#)
+        func verdict(_ reports: [CompatFacts.Report], available: [String]? = nil) -> CompatVerdict {
+            EmbeddedCompat.verdict(appid: 8, entry: row, anticheat: nil, available: available ?? all, facts: .init(reports: reports), engineFamily: ours)
+        }
+        XCTAssertEqual(verdict([report(5, ours, "dxmt")]), CompatVerdict(appid: 8, verdict: .playable, renderer: "dxmt", reason: nil, anticheat: nil))
+        XCTAssertEqual(verdict([report(4, nil, "dxvk")]).renderer, "dxvk", "no engine named counts; the renderer the player used is taken")
+        XCTAssertEqual(verdict([report(5, "x64-crossover26.3", "dxmt")]).verdict, .untested, "only on another engine: does not count")
+        XCTAssertEqual(verdict([report(5, ours, "d3dmetal")]).verdict, .untested, "only with D3DMetal: does not count")
+        XCTAssertEqual(verdict([report(5, ours, nil)]).verdict, .untested, "no renderer named: not one we know we have")
+        XCTAssertEqual(verdict([report(5, ours, "dxmt")], available: ["dxvk", "wined3d"]).verdict, .untested, "DXMT not on this Mac")
+        XCTAssertEqual(verdict([report(4, ours, "dxvk"), report(5, ours, "dxvk"), report(4, ours, "dxmt")]).renderer, "dxmt",
+                       "the planned renderer when a player used it")
+    }
+
+    func testRule5EverythingElseIsUntested() {
+        XCTAssertEqual(EmbeddedCompat.verdict(appid: 9, entry: nil, anticheat: nil, available: all, engineFamily: ours).verdict, .untested)
+        let row = entry(#"{"id":"x","title":"X","steam_appid":9,"status":"community","renderer":"dxmt"}"#)
+        XCTAssertEqual(EmbeddedCompat.verdict(appid: 9, entry: row, anticheat: nil, available: all, engineFamily: ours).verdict, .untested,
+                       "a community row with no rating is no proof")
+    }
+
+    func testTheShippedFactsMatchTheCitedGames() throws {
+        // The derived file the pack ships, built from the pinned highball-db by the same script.
+        let db = repo.appending(path: ".build/highball-db")
+        guard FileManager.default.fileExists(atPath: db.appending(path: "db/reports").path) else { throw XCTSkip("no highball-db checkout in .build") }
+        let out = FileManager.default.temporaryDirectory.appending(path: "facts-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        p.arguments = [repo.appending(path: "embedded/derive-compat-facts.py").path, db.path, out.path]
+        p.standardOutput = FileHandle.nullDevice
+        try p.run(); p.waitUntilExit()
+        XCTAssertEqual(p.terminationStatus, 0)
+        let facts = CompatFacts(file: out)
+        let games = GameDB(directories: [db.appending(path: "db/games")])
+        func v(_ appid: Int) -> CompatVerdict {
+            EmbeddedCompat.verdict(appid: appid, entry: games[appid], anticheat: nil, available: all, facts: facts[appid], engineFamily: ours)
+        }
+        for appid in [271590, 1174180, 1222670, 2679460, 1830970, 2698780, 4465480] {
+            XCTAssertNotEqual(v(appid).verdict, .verified, "\(appid) was verified on another engine only")
+        }
+        XCTAssertEqual(v(271590).reason, "engine")
+        XCTAssertEqual(v(620).verdict, .verified, "Portal 2, verified on this engine family with DXVK")
     }
 }

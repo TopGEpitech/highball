@@ -73,14 +73,33 @@ stopped (downloads resume, a half-made environment is made again). `launch` neve
 | `stop <appid>` | `{"stopped":[pids]}`; Steam and other games stay. |
 | `quit` | `{}`; Steam closes cleanly, then every process of the environment. |
 
-Compatibility comes from several sources, in this order (details in `embedded/THIRD_PARTY.md`):
-anything that blocks the game first (highball-db's rows and anti-cheat list, Obelisk's notes, Easy
-Anti-Cheat found in the installed game unless a highball-db row says it plays), then the renderer
-from highball-db, else from MetalSharp's table, else the default. Mullion (DirectX 12 without
-Apple's D3DMetal) is an experimental, optional component of the manifest, never tried by this
-project.
+Verdicts promise only what was seen on the engine this pack ships. Its family is read from the
+manifest (`x64-sikarugir10.0_6` for `x64-sikarugir10.0_6-embedded-r30`); a pack shipping another
+engine gets other verdicts from the same data. In this order:
 
-`verdict`: `verified` (checked by Highball's maintainers), `playable` (reported working),
-`untested` (not in the database, or DirectX 12 through Mullion), `needs-newer` (known only through
-DirectX 12 on Apple's D3DMetal, which this engine does not carry), `blocked` (anti-cheat or a
-publisher stops it on a Mac). `reason`: `anticheat`, `publisher`, `d3d12`, or null.
+1. `blocked`: a highball-db row marked blocked, highball-db's anti-cheat list, Obelisk's notes, or
+   Easy Anti-Cheat found in the installed game unless a highball-db row says the game plays.
+   `reason`: `anticheat` or `publisher`.
+2. `verified`: Highball's maintainers verified it on this engine family, with the renderer the
+   launch uses.
+3. `needs-newer`, `reason: "engine"`: the launcher the game needs (Rockstar, EA app) only works on
+   another engine.
+4. `playable`: a player rated it 4 or 5 on this engine family (or without naming one) with a
+   renderer this engine has. A rating obtained only with D3DMetal, only on another engine, or with
+   no renderer named does not count. `renderer` is then one such player used.
+5. `needs-newer`, `reason: "d3d12"`: known only through DirectX 12 (Apple's D3DMetal or
+   vkd3d-proton). With Mullion installed it is `untested` on Mullion, same reason.
+6. `needs-newer`, `reason: "engine"`: the game's recipe or its verification is on another engine
+   family, and nothing shows it plays on this one.
+7. `needs-newer`, `reason: "reports"`: players tried it and none rated it above 2 of 5.
+8. `untested`: everything else, on highball-db's renderer, else MetalSharp's route
+   (`embedded/THIRD_PARTY.md`), else the default.
+
+Players' ratings, engines and renderers come from highball-db's structured reports (db/reports),
+read when the pack is built by `embedded/derive-compat-facts.py` into
+`highball-db/derived-embedded/compat-facts.json`; a report's engine is what the player typed,
+normalized to a family, or none when it names nothing recognizable.
+
+`reason`: `anticheat`, `publisher`, `d3d12`, `engine`, `reports`, or null. Mullion (DirectX 12
+without Apple's D3DMetal) is an experimental, optional component of the manifest, never tried by
+this project.
