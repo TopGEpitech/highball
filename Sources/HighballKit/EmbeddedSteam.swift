@@ -200,3 +200,57 @@ public enum SteamBootstrap {
         return SteamFirstStart.isHung(bootstrapDone: since, lastConnection: connected, everLoggedIn: everSignedIn(steamRoot: root), now: now)
     }
 }
+
+/// The lines of a process listing that belong to one environment, so a game Steam for Mac or
+/// another Wine runs from a folder of the same name is not taken for this environment's (used by
+/// `highball embedded`; the app keeps its own listing). A process is this environment's when:
+/// 1. its environment can be read and its WINEPREFIX is this prefix (another one, or none, makes
+///    it someone else's);
+/// 2. its environment cannot be read (another user's process, or an Apple binary, whose
+///    environment the kernel returns empty) and its command line names a path under this prefix,
+///    or a Windows path ("C:\…") while this environment's wineserver runs.
+public enum PrefixProcesses {
+    public enum Owner: Equatable, Sendable { case ours, foreign }
+
+    public static func owner(commandLine: String, environment: [String: String]?, prefixPaths: [String], serverRunning: Bool) -> Owner {
+        if let environment, !environment.isEmpty {
+            guard let declared = environment["WINEPREFIX"], !declared.isEmpty else { return .foreign }
+            let path = ProcessTable.canonical(declared)
+            return prefixPaths.contains(path) ? .ours : .foreign
+        }
+        if prefixPaths.contains(where: { commandLine.contains($0 + "/") }) { return .ours }
+        if serverRunning, commandLine.range(of: #"(^|[\s"'])[A-Za-z]:\\"#, options: .regularExpression) != nil { return .ours }
+        return .foreign
+    }
+
+    /// The canonical spellings of a prefix's path (/var and /private/var are the same folder).
+    public static func paths(of prefix: URL) -> [String] {
+        Array(Set([prefix.path, ProcessTable.canonical(prefix.path), prefix.resolvingSymlinksInPath().path]))
+            .map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
+    }
+
+    /// The lines of `ps` (`ps axww`, pid first) that are this environment's. `candidates`, when
+    /// given, keeps only lines containing one of them (case-insensitive) before any environment is
+    /// read, which keeps a frequent caller fast.
+    public static func lines(ps: String, prefix: URL, candidates: [String]? = nil, serverRunning: Bool,
+                             environment: (pid_t) -> [String: String]?) -> String {
+        let prefixPaths = paths(of: prefix)
+        var kept: [Substring] = []
+        for line in ps.split(whereSeparator: \.isNewline) {
+            if let candidates, !candidates.contains(where: { line.range(of: $0, options: .caseInsensitive) != nil }) { continue }
+            let trimmed = line.drop { $0 == " " }
+            guard let pid = Int32(trimmed.prefix { $0.isNumber }) else { continue }
+            if owner(commandLine: String(line), environment: environment(pid), prefixPaths: prefixPaths, serverRunning: serverRunning) == .ours {
+                kept.append(line)
+            }
+        }
+        return kept.joined(separator: "\n")
+    }
+
+    /// The current listing, this environment's lines only.
+    public static func currentList(prefix: URL, candidates: [String]? = nil) -> String {
+        lines(ps: SessionWatch.currentProcessList(), prefix: prefix, candidates: candidates,
+              serverRunning: ProcessTable.liveServer(forPrefix: prefix) != nil,
+              environment: { ProcessTable.commandLineAndEnvironment(of: $0)?.environment })
+    }
+}

@@ -148,6 +148,38 @@ else
   run "steam-status: nothing runs" ok 'data["runningAppids"]==[]' steam-status
 fi
 
+# Games that are not this environment's, from a folder of the same name: one as Steam for Mac
+# would run it (no WINEPREFIX), one from another Wine prefix (a small program of our own, whose
+# environment the kernel shows, unlike Apple's /bin/sleep). Neither may count as ours.
+MACGAME="$WORK/mac/Library/Application Support/Steam/steamapps/common/Portal 2"
+mkdir -p "$MACGAME" "$WORK/otherprefix/drive_c"
+( cd "$MACGAME" && exec -a "$MACGAME/portal2_osx" /bin/sleep 60 ) &
+MAC_PID=$!
+printf '#include <unistd.h>\nint main(void){sleep(60);return 0;}\n' > "$WORK/sleeper.c"
+cc -o "$WORK/sleeper" "$WORK/sleeper.c" 2>/dev/null
+( cd "$MACGAME" && WINEPREFIX="$WORK/otherprefix" exec -a "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Portal 2\\portal2.exe" "$WORK/sleeper" ) &
+WINE_PID=$!
+sleep 1
+run "steam-status ignores another Steam's game" ok 'data["runningAppids"]==[]' steam-status
+run "stop leaves other Steams' games alone" ok 'data["stopped"]==[]' stop 620
+kill -0 "$MAC_PID" 2>/dev/null && kill -0 "$WINE_PID" 2>/dev/null && echo "ok    both foreign games still run" || { echo "FAIL  a foreign game was stopped"; FAILS=$((FAILS+1)); }
+kill "$MAC_PID" "$WINE_PID" 2>/dev/null; wait "$MAC_PID" "$WINE_PID" 2>/dev/null
+
+# Command lines the parser refuses still end with one result line and exit status 1.
+run "launch abc" internal "" launch abc
+run "compat without app id" internal "" compat
+run "stop without app id" internal "" stop
+run "unknown option" internal "" games --bogus
+run "unknown subcommand" internal "" frobnicate
+"$HB" embedded --help > "$WORK/help" 2>&1 && grep -q "steam-open" "$WORK/help" && echo "ok    --help prints the help" || { echo "FAIL  --help"; FAILS=$((FAILS+1)); }
+
+# A SIGTERM as soon as the process starts (held 2 s before any work) ends in `cancelled`.
+HIGHBALL_EMBEDDED_TEST_DELAY=2 "$HB" embedded doctor > "$WORK/early" 2>/dev/null &
+EARLY=$!
+sleep 0.5; kill -TERM "$EARLY"; wait "$EARLY"; CODE=$?
+[ "$CODE" = 1 ] && grep -q '"code":"cancelled"' "$WORK/early" && [ "$(wc -l < "$WORK/early" | tr -d ' ')" = 1 ] \
+  && echo "ok    SIGTERM at start: cancelled, exit 1" || { echo "FAIL  SIGTERM at start: exit $CODE, $(cat "$WORK/early")"; FAILS=$((FAILS+1)); }
+
 # Without a pack's engine, or without a home at all.
 rm -rf "$H/engines"
 run "launch: no engine" engine-missing "" launch 620

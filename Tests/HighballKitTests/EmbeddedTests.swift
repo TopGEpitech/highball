@@ -490,6 +490,44 @@ final class EmbeddedSteamFolderTests: XCTestCase {
         XCTAssertEqual(SteamClientState.runningAppIDs(games: games, ps: "").appids, [])
     }
 
+    func testOnlyThisEnvironmentsProcessesCount() {
+        let prefix = URL(fileURLWithPath: "/tmp/hb-own/bottles/Steam")
+        let paths = PrefixProcesses.paths(of: prefix)
+        let ours = ["WINEPREFIX": "/tmp/hb-own/bottles/Steam", "PATH": "/usr/bin"]
+        let other = ["WINEPREFIX": "/Users/x/.wine", "PATH": "/usr/bin"]
+        let mac = ["PATH": "/usr/bin", "HOME": "/Users/x"]
+        let windows = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Portal 2\\portal2.exe"
+        let macSteam = "/Users/x/Library/Application Support/Steam/steamapps/common/Portal 2/portal2_osx"
+        // 1. A readable environment decides.
+        XCTAssertEqual(PrefixProcesses.owner(commandLine: windows, environment: ours, prefixPaths: paths, serverRunning: false), .ours)
+        XCTAssertEqual(PrefixProcesses.owner(commandLine: windows, environment: other, prefixPaths: paths, serverRunning: true), .foreign,
+                       "another Wine's game of the same folder is not ours, even with our server running")
+        XCTAssertEqual(PrefixProcesses.owner(commandLine: macSteam, environment: mac, prefixPaths: paths, serverRunning: true), .foreign,
+                       "Steam for Mac's game: no WINEPREFIX")
+        // 2. An unreadable (or empty) environment: the command line decides.
+        XCTAssertEqual(PrefixProcesses.owner(commandLine: "/tmp/hb-own/bottles/Steam/drive_c/x/steamapps/common/Portal 2/p.exe",
+                                             environment: nil, prefixPaths: paths, serverRunning: false), .ours)
+        XCTAssertEqual(PrefixProcesses.owner(commandLine: macSteam, environment: [:], prefixPaths: paths, serverRunning: true), .foreign)
+        XCTAssertEqual(PrefixProcesses.owner(commandLine: windows, environment: nil, prefixPaths: paths, serverRunning: true), .ours,
+                       "a Windows path while our wineserver runs: not missed")
+        XCTAssertEqual(PrefixProcesses.owner(commandLine: windows, environment: nil, prefixPaths: paths, serverRunning: false), .foreign)
+        XCTAssertEqual(PrefixProcesses.owner(commandLine: "/tmp/hb-own/bottles/Steam2/drive_c/p.exe", environment: nil, prefixPaths: paths, serverRunning: false),
+                       .foreign, "a sibling folder whose name starts the same is not under the prefix")
+        let ps = """
+          11 ??  S  0:01 \(windows)
+          12 ??  S  0:01 \(macSteam)
+          13 ??  S  0:01 /usr/bin/other
+        """
+        let env: (pid_t) -> [String: String]? = { pid in pid == 11 ? ours : pid == 12 ? mac : nil }
+        let kept = PrefixProcesses.lines(ps: ps, prefix: prefix, candidates: ["steamapps"], serverRunning: false, environment: env)
+        XCTAssertEqual(kept.split(separator: "\n").count, 1)
+        XCTAssertTrue(kept.contains("portal2.exe"))
+        let games = [SteamGame(appid: 620, name: "Portal 2", installdir: "Portal 2", sizeOnDisk: 0, stateFlags: 4, lastPlayed: nil)]
+        XCTAssertEqual(SteamClientState.runningAppIDs(games: games, ps: kept).appids, [620])
+        let onlyMac = PrefixProcesses.lines(ps: ps, prefix: prefix, serverRunning: true, environment: { $0 == 12 ? mac : $0 == 11 ? other : nil })
+        XCTAssertEqual(SteamClientState.runningAppIDs(games: games, ps: onlyMac).appids, [], "nothing of ours runs")
+    }
+
     func testClientInstalledNeedsTheSixtyFourBitPackage() throws {
         let (bottle, root) = try steamRoot()
         defer { try? fm.removeItem(at: bottle) }

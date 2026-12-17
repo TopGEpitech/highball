@@ -92,47 +92,94 @@ enum EmbeddedRun {
     /// cancellation that ends in a `cancelled` result, and exactly one result line before exit.
     /// A body that does not end within `cancelGrace` seconds of SIGTERM is not waited for.
     static func go(cancelGrace: TimeInterval = 30, _ body: @escaping @Sendable (EmbeddedContext) async throws -> JSON) async -> Never {
+        // The signal handler first: a SIGTERM from here on ends in `cancelled`, never in a silent death.
+        let signals = EmbeddedSignals.shared
+        signals.install(grace: cancelGrace)
         let out = EmbeddedOutput.takeOverStandardOutput()
+        signals.attach(output: out)
         // Embedded commands always behave embedded, whether or not the caller said so.
         setenv("HIGHBALL_EMBEDDED", "1", 1)
         signal(SIGPIPE, SIG_IGN)
         let ctx: EmbeddedContext
         do { ctx = try EmbeddedContext(out: out) } catch {
-            out.emit(EmbeddedEvent.failure(EmbeddedError.classify(error))); exit(1)
+            out.emit(EmbeddedEvent.failure(signals.isCancelled ? EmbeddedError(.cancelled, "cancelled") : EmbeddedError.classify(error))); exit(1)
         }
-        let cancelled = CancelFlag()
+        if signals.isCancelled { out.emit(EmbeddedEvent.failure(EmbeddedError(.cancelled, "cancelled"))); exit(1) }
         let task = Task { try await body(ctx) }
-        signal(SIGTERM, SIG_IGN)
-        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
-        source.setEventHandler {
-            guard cancelled.set() else { return }
-            embeddedLog("SIGTERM: cancelling")
-            task.cancel()
-            DispatchQueue.global().asyncAfter(deadline: .now() + cancelGrace) {
-                out.emit(EmbeddedEvent.failure(EmbeddedError(.cancelled, "cancelled")))
-                exit(1)
-            }
-        }
-        source.resume()
+        signals.attach(task: task)
         do {
             let data = try await task.value
+            if signals.isCancelled { out.emit(EmbeddedEvent.failure(EmbeddedError(.cancelled, "cancelled"))); exit(1) }
             out.emit(EmbeddedEvent.ok(data))
             exit(0)
         } catch {
-            let e = cancelled.isSet ? EmbeddedError(.cancelled, "cancelled") : EmbeddedError.classify(error)
+            let e = signals.isCancelled ? EmbeddedError(.cancelled, "cancelled") : EmbeddedError.classify(error)
             embeddedLog("error: \(e)")
             out.emit(EmbeddedEvent.failure(e))
             exit(1)
         }
     }
+
+    /// An `embedded` command line the parser refuses (a bad argument, an unknown option or
+    /// subcommand) still ends with a result line and exit status 1. Help and version stay as usual.
+    static func refuse(_ message: String) -> Never {
+        let out = EmbeddedOutput(fd: STDOUT_FILENO)
+        embeddedLog("error: \(message)")
+        out.emit(EmbeddedEvent.failure(EmbeddedError(.internal, message)))
+        exit(1)
+    }
 }
 
-final class CancelFlag: @unchecked Sendable {
+/// SIGTERM for an embedded command, installed before anything else runs. It only records the
+/// request until there is work to cancel; then it cancels it, and gives it `grace` seconds before
+/// writing `cancelled` itself and exiting.
+final class EmbeddedSignals: @unchecked Sendable {
+    static let shared = EmbeddedSignals()
     private let lock = NSLock()
-    private var value = false
-    /// Sets the flag; true the first time only.
-    func set() -> Bool { lock.lock(); defer { lock.unlock() }; if value { return false }; value = true; return true }
-    var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
+    private var installed = false
+    private var cancelled = false
+    private var task: Task<JSON, Error>?
+    private var output: EmbeddedOutput?
+    private var grace: TimeInterval = 30
+    private var source: DispatchSourceSignal?
+
+    var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+
+    func install(grace: TimeInterval) {
+        lock.lock(); defer { lock.unlock() }
+        self.grace = grace
+        guard !installed else { return }
+        installed = true
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
+        source.setEventHandler { [weak self] in self?.received() }
+        source.resume()
+        self.source = source
+    }
+
+    func attach(output: EmbeddedOutput) { lock.lock(); self.output = output; lock.unlock() }
+
+    func attach(task: Task<JSON, Error>) {
+        lock.lock(); self.task = task; let late = cancelled; lock.unlock()
+        if late { task.cancel() }
+    }
+
+    private func received() {
+        lock.lock()
+        let first = !cancelled
+        cancelled = true
+        let task = self.task, grace = self.grace
+        lock.unlock()
+        guard first else { return }
+        embeddedLog("SIGTERM: cancelling")
+        task?.cancel()
+        DispatchQueue.global().asyncAfter(deadline: .now() + grace) { [weak self] in
+            let out = self.flatMap { s -> EmbeddedOutput? in s.lock.lock(); defer { s.lock.unlock() }; return s.output }
+                ?? EmbeddedOutput(fd: STDOUT_FILENO)
+            out.emit(EmbeddedEvent.failure(EmbeddedError(.cancelled, "cancelled")))
+            exit(1)
+        }
+    }
 }
 
 final class Once: @unchecked Sendable {
@@ -462,7 +509,8 @@ struct EmbeddedContext: Sendable {
         let state = SteamClientState.read(bottle: bottle)
         var running: [Int] = []
         if let bottle {
-            let found = SteamClientState.runningAppIDs(games: SteamLibrary.games(in: bottle), ps: SessionWatch.currentProcessList())
+            let found = SteamClientState.runningAppIDs(games: SteamLibrary.games(in: bottle),
+                                                       ps: PrefixProcesses.currentList(prefix: bottle.url, candidates: ["steamapps"]))
             running = found.appids
             for folder in found.unmatched {
                 embeddedLog("a process runs from steamapps/common/\(folder), which no installed game of this Steam owns; not reported")
@@ -568,7 +616,7 @@ struct EmbeddedContext: Sendable {
         var runningSince: Date?
         let waitUntil = Date().addingTimeInterval(360)
         while runningSince == nil {
-            let ps = SessionWatch.currentProcessList()
+            let ps = PrefixProcesses.currentList(prefix: bottleNow.url)
             if !game.installdir.isEmpty, SessionWatch.isAlive(session, ps: ps) {
                 names = SessionWatch.programNames(session, ps: ps)
                 runningSince = Date()
@@ -589,7 +637,7 @@ struct EmbeddedContext: Sendable {
         var misses = 0
         while misses < 2 {
             try await Task.sleep(for: .seconds(3))
-            let ps = SessionWatch.currentProcessList()
+            let ps = PrefixProcesses.currentList(prefix: bottleNow.url)
             names.formUnion(SessionWatch.programNames(session, ps: ps))
             misses = SessionWatch.isAlive(session, names: names, ps: ps) ? 0 : misses + 1
         }
