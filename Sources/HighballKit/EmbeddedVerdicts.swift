@@ -2,14 +2,15 @@ import Foundation
 
 /// An engine's family: its id without the revision and without a variant name, the Wine build it
 /// is ("x64-sikarugir10.0_6-embedded-r30" and "x64-sikarugir10.0_6-r28" are both
-/// "x64-sikarugir10.0_6", "x64-crossover26.3-r15" is "x64-crossover26.3"). A verdict counts what
+/// "x64-sikarugir10.0_6", "x64-crossover26.3-r15" is "x64-crossover26.3", "arm64-kk-wine11.18-r3" and
+/// "arm64-wine11.18-r5" are both "arm64-wine11.18"). A verdict counts what
 /// was seen on the family of the engine the manifest ships. embedded/derive-compat-facts.py
 /// applies the same rule to what players typed.
 public enum EngineFamily {
     public static func of(_ id: String?) -> String? {
         guard let id = id?.lowercased(), !id.isEmpty,
-              let m = id.firstMatch(of: #/^(x64|arm64)-[a-z]+[0-9]+(\.[0-9]+)*(_[0-9]+)?/#) else { return nil }
-        return String(m.0)
+              let m = id.firstMatch(of: #/^(x64|arm64)-(?:kk-)?([a-z]+[0-9]+(?:\.[0-9]+)*(?:_[0-9]+)?)/#) else { return nil }
+        return "\(m.1)-\(m.2)"
     }
 }
 

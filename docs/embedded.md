@@ -81,12 +81,15 @@ engine gets other verdicts from the same data. In this order:
    Easy Anti-Cheat found in the installed game unless a highball-db row says the game plays.
    `reason`: `anticheat` or `publisher`.
 2. `verified`: Highball's maintainers verified it on this engine family, with the renderer the
-   launch uses.
+   launch uses, and that is the row's main renderer (`renderer`), not the one it names for an older
+   macOS (`rendererBelow`): on macOS 14, Counter-Strike 2 (DXMT, DXVK below macOS 15) is not
+   `verified`.
 3. `needs-newer`, `reason: "engine"`: the launcher the game needs (Rockstar, EA app) only works on
-   another engine.
-4. `playable`: a player rated it 4 or 5 on this engine family (or without naming one) with a
-   renderer this engine has. A rating obtained only with D3DMetal, only on another engine, or with
-   no renderer named does not count. `renderer` is then one such player used.
+   another engine. Both families must be known: a manifest or an engine id that cannot be read
+   never gives this verdict.
+4. `playable`: a player rated it 4 or 5 on this engine family with a
+   renderer this engine has. A rating obtained only with D3DMetal, only on another engine, with no
+   engine named, or with no renderer named does not count. `renderer` is then one such player used.
 5. `needs-newer`, `reason: "d3d12"`: known only through DirectX 12 (Apple's D3DMetal or
    vkd3d-proton). With Mullion installed it is `untested` on Mullion, same reason.
 6. `needs-newer`, `reason: "engine"`: the game's recipe or its verification is on another engine

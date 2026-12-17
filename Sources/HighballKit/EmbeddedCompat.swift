@@ -61,9 +61,10 @@ public enum EmbeddedCompat {
     /// In this order:
     /// 1. blocked: a highball-db row marked blocked, highball-db's anti-cheat list, Obelisk's notes,
     ///    or Easy Anti-Cheat in the installed game unless a highball-db row says the game plays;
-    /// 2. verified: the maintainers verified it on this engine family, with the renderer we use;
+    /// 2. verified: the maintainers verified it on this engine family, with the renderer we use, and
+    ///    that renderer is the row's own (`renderer`), not its fallback for an older macOS (`rendererBelow`);
     /// 3. needs-newer, `engine`: the launcher it needs asks for another engine family;
-    /// 4. playable: a player rated it 4 or 5 on this engine family (or naming no engine) with a
+    /// 4. playable: a player rated it 4 or 5 on this engine family (a report naming no engine does not count) with a
     ///    renderer this engine has; the renderer is then one such player used;
     /// 5. needs-newer, `d3d12` (or untested on Mullion): known only through DirectX 12;
     /// 6. needs-newer, `engine`: its recipe or its verification is on another engine family;
@@ -100,19 +101,21 @@ public enum EmbeddedCompat {
         let wantsDirect3D12 = wanted.map { direct3D12Modes.contains($0) } ?? false
         let planned = wanted.flatMap { available.contains($0) ? $0 : nil } ?? fallback
         let ours = { (family: String?) in family != nil && family == engineFamily }
-        let otherEngine = { (family: String?) in family != nil && family != engineFamily }
+        // Another engine only when both families are known: an unreadable manifest or an unrecognized id proves nothing.
+        let otherEngine = { (family: String?) in family != nil && engineFamily != nil && family != engineFamily }
 
-        // 2. Verified here: on this engine family, with the very renderer the launch uses.
+        // 2. Verified here: on this engine family, with the very renderer the launch uses, and that is
+        //    the row's main one: `rendererBelow` is what the row calls choppy, never a verification.
         if entry?.status == "verified-local", ours(EngineFamily.of(entry?.verified?.engine) ?? facts?.verifiedEngine),
-           let wanted, !wantsDirect3D12, wanted == planned {
+           let wanted, !wantsDirect3D12, wanted == planned, wanted == entry?.renderer?.rawValue {
             return result(.verified, planned)
         }
         // 3. A launcher that only works on another engine: everyone goes through it, so a player's
         //    report from a setup that got past it does not make a fresh one work.
         if otherEngine(facts?.launcherEngine) { return result(.needsNewer, planned, "engine") }
-        // 4. Players: 4 or 5 on this family (or naming none), with a renderer this engine has.
+        // 4. Players: 4 or 5 on this family (a report naming no engine does not count), with a renderer this engine has.
         let good = (facts?.reports ?? []).filter { r in
-            r.rating >= 4 && (r.engine == nil || ours(r.engine)) && r.renderer.map { available.contains($0) } == true
+            r.rating >= 4 && ours(r.engine) && r.renderer.map { available.contains($0) } == true
         }
         if !good.isEmpty {
             let used = good.compactMap(\.renderer)

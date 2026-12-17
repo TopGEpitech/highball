@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 
 # The same rule as EngineFamily.of in Sources/HighballKit/EmbeddedVerdicts.swift.
-FAMILY = re.compile(r"^(x64|arm64)-[a-z]+[0-9]+(?:\.[0-9]+)*(?:_[0-9]+)?")
+FAMILY = re.compile(r"^(x64|arm64)-(?:kk-)?([a-z]+[0-9]+(?:\.[0-9]+)*(?:_[0-9]+)?)")
 
 
 def family(text):
@@ -43,7 +43,7 @@ def family(text):
     for word in t.replace("·", " ").split():
         m = FAMILY.match(word)
         if m:
-            return m.group(0)
+            return f"{m.group(1)}-{m.group(2)}"
     if "sikarugir" in t:
         return "x64-sikarugir10.0_6"
     if "crossover26.3" in t or "crossover 26.3" in t:
