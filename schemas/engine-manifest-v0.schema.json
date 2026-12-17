@@ -86,6 +86,7 @@
         "version": {"type": ["string", "null"]},
         "order": {"type": ["integer", "null"], "description": "Defaults to zero; required components first, then optional, then order and name."},
         "refreshesPrefix": {"type": ["boolean", "null"]},
+        "exclude": {"type": ["array", "null"], "items": {"$ref": "#/$defs/path"}, "description": "Paths inside the component's source (after extract.subpath) never written to disk."},
         "layout": {"description": "Informational layout description; may contain globs and prose. Not a required-file inventory."},
         "provides": {"description": "Informational capability description; ignored by the runtime."},
         "env": {"description": "Legacy informational metadata; use top-level baseEnv for runtime environment values."},

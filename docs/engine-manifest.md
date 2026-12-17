@@ -60,6 +60,11 @@ segment. Without `extract`, a component is copied as an executable plain file in
 `tools/`. The installer may replace a single file but refuses to replace an
 already populated directory with another directory component.
 
+A component's `exclude` lists paths inside its source (below `extract.subpath`) that are never
+written to disk: the archive is unpacked without them, and the install fails if one is still
+there. The paths follow the same rules as the extraction paths and take no wildcard.
+`embedded/engine-manifest.json` uses it to keep Apple's D3DMetal out of the Sikarugir runtime.
+
 Components install in deterministic order: required before optional, then ascending
 `order` (default `0`), then name. `optional` defaults to false. Optional components
 with `acceptance` download only when that license ID was explicitly accepted;

@@ -591,6 +591,7 @@ extension L10n {
         "DXVK (Vulkan on Metal)": "DXVK（基于 Metal 的 Vulkan）",
         "Wine's own Direct3D": "Wine 自带 Direct3D",
         "vkd3d-proton (DirectX 12 through Vulkan)": "vkd3d-proton（通过 Vulkan 运行 DirectX 12）",
+        "Mullion (DirectX 12 on Metal, experimental)": "Mullion（在 Metal 上运行 DirectX 12，实验性）",
         "today": "今天",
         "yesterday": "昨天",
         "%@ days ago": "%@ 天前",

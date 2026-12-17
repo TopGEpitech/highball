@@ -35,7 +35,8 @@ def main():
             print(f"Schema contract regression: {case['name']}", file=sys.stderr)
             failed = True
     files = [Path(arg) for arg in sys.argv[1:]] if sys.argv[1:] else [
-        root / "spike/engine-manifest.json", *sorted((root / "spike/engines").glob("*.json"))
+        root / "spike/engine-manifest.json", *sorted((root / "spike/engines").glob("*.json")),
+        root / "embedded/engine-manifest.json"
     ]
     for file in files:
         try:

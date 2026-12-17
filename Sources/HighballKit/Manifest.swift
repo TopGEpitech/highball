@@ -37,8 +37,19 @@ public struct EngineManifest: Codable, Sendable, Identifiable {
         /// it by its system path). A bottle moving to an engine that adds such a component gets
         /// its Windows setup re-run even when the Wine build is the same.
         public var refreshesPrefix: Bool?
+        /// Paths inside the component's source (after `extract.subpath` or `strip`) that are never
+        /// written to disk: the archive is unpacked without them, and an install that still finds
+        /// one fails. A manifest that must not carry part of an upstream archive, such as Apple's
+        /// D3DMetal inside the Sikarugir Template (embedded/engine-manifest.json), lists it here.
+        public var exclude: [String]?
 
         public var isOptional: Bool { optional ?? false }
+
+        /// The `tar` patterns for `exclude`, as paths inside the archive.
+        public var archiveExcludes: [String] {
+            let base = extract.flatMap { $0.subpath ?? $0.strip }
+            return (exclude ?? []).map { path in base.map { "\($0)/\(path)" } ?? path }
+        }
     }
 
     public var id: String

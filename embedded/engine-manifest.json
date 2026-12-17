@@ -1,0 +1,187 @@
+{
+  "$schema": "https://highball.app/schemas/engine-manifest/v0",
+  "id": "x64-sikarugir10.0_6-embedded-r30",
+  "displayName": "Wine 10.0 (Sikarugir) r30 without D3DMetal",
+  "arch": "x86_64",
+  "minMacOS": "14.0",
+  "requires": [
+    "rosetta2"
+  ],
+  "notes": [
+    "Embedded build of the upstream x64-sikarugir10.0_6-r30 engine (spike/engine-manifest.json), for programs that drive Highball through `highball embedded`. Same archives, same checksums, with two differences.",
+    "Apple's D3DMetal is never installed. Its licence (spike/d3dmetal-license.txt) allows redistribution solely for non-commercial purposes, so this manifest drops the d3dmetal-tsshim component and the runtime component excludes renderer/d3dmetal and renderer/apple_gptk at extraction: no D3DMetal file is written to disk, and no licence acceptance is offered. embedded/make-clean-template.sh builds a runtime archive without those files, for hosting.",
+    "DXMT's licence is stated as LGPL-2.1: the DXMT fork this engine ships (3Shain's DXMT, Highball branch) is LGPL-2.1, not MIT.",
+    "Mullion v0.5.1 is an experimental, optional renderer (component 'mullion'): the DirectX 12 route without Apple's D3DMetal, untested here."
+  ],
+  "components": {
+    "wine": {
+      "kind": "engine",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/inputs-sikarugir-v1.0/WS12WineSikarugir10.0_6.tar.xz",
+      "sha256": "9da7ee0cbf386522f3a9906943726d9c3c125dbbd9ab120e3cde80e88d6091b2",
+      "size": 166304096,
+      "license": "LGPL-2.1+",
+      "extract": {
+        "strip": "wswine.bundle",
+        "into": "engine"
+      },
+      "version": "wine-10.0 (Sikarugir) revision 6"
+    },
+    "runtime": {
+      "kind": "frameworks",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/inputs-sikarugir-v1.0/Template-1.0.11.tar.xz",
+      "sha256": "9fa15479e7ff6abd99c1d07be285fb95f41fc6991586502427152b1f7d6ccb8a",
+      "size": 84533420,
+      "license": "mixed (LGPL-2.1 GStreamer, Apache-2.0 MoltenVK, LGPL gnutls, ...)",
+      "extract": {
+        "subpath": "Template-1.0.11.app/Contents/Frameworks",
+        "into": "frameworks"
+      },
+      "provides": [
+        "GStreamer.framework 1.0",
+        "libMoltenVK.dylib",
+        "renderer/dxmt v0.74",
+        "renderer/dxvk 1.10.3-async",
+        "renderer/d9vk 1.10.4-async",
+        "renderer/cnc-ddraw 7.1.0.0"
+      ],
+      "exclude": [
+        "renderer/d3dmetal",
+        "renderer/apple_gptk"
+      ]
+    },
+    "dxmt": {
+      "extract": {
+        "into": "renderers/dxmt/wine",
+        "subpath": "highball"
+      },
+      "kind": "renderer",
+      "license": "LGPL-2.1 (DXMT, Highball branch: SwapDeviceContextState, cross-process opt-in)",
+      "sha256": "89e731b81cc1ef741accb2e707159f121ed822a083f14f16da445cd8dbbf4703",
+      "size": 18928717,
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/dxmt-highball-20261017T231707Z-331c552/dxmt-highball-20261017T231707Z-331c552.tar.gz",
+      "note": "DXMT from Highball's fork (gauthierpiarrette/dxmt, branch highball-20260928 at 5c50790): upstream main of 2026-09-16 (v0.80 plus five months of upstream work, among it keyed-mutex and shared-resource support and DXGI functions Steam's overlay can hook) plus four Highball changes: cross-process swapchains behind DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN (off by default), SwapDeviceContextState implemented instead of aborting, 2D textures answering IDXGISurface, and the one that matters on this Wine: a shared texture with no D3DKMT device behind it is created as a private one, with one error line, instead of failing the game. On this Wine the driver assigns GPU LUIDs of its own, so DXMT's lookup of its adapter fails (the build also tries the primary display's name, which fails here too) and there is never a D3DKMT device; before this build every shared texture then died at creation. The DXMT is that branch plus a444716 (branch highball-20260930): the encoding context's Metal device is declared before the command helpers whose constructors build pipelines through it (Among Us's 64-bit build died at start in 8 of 12 launches before it). This revision's DXMT is that branch plus 331c552 (branch highball-20261018, by Sean Shmulevich, highball-db#465): a new option, d3d11.clampUnsupportedSampleCount, off by default and on for steep.exe only through a built-in profile. Steep asks for an 8x multisampled texture right after making its device without checking support, and dereferences it even when that fails. Apple GPUs offer 1, 2 and 4 samples, so DXMT refused the texture and the game's main thread faulted, leaving a process with no window. With the option the texture gets the highest supported count below, with a warning in the log. Every other game takes the same path as before."
+    },
+    "winetricks": {
+      "kind": "tool",
+      "url": "https://raw.githubusercontent.com/Winetricks/winetricks/5a59ea07513b24093bd90fad943ecf9543cf05bc/src/winetricks",
+      "sha256": "f35c29737ca08a583569e6a3752d52fbe23333c5acfad5f16c4177d25eaf3f4b",
+      "license": "LGPL-2.1",
+      "note": "Pinned to upstream commit 5a59ea07 (20260125+dev, 2026-08-07) — the exact bytes 0.7.x verified with dotnet48. The old branch URL drifted and broke every fresh engine install (issues #27/#28); URLs here must be immutable."
+    },
+    "moltenvk": {
+      "kind": "runtime",
+      "url": "https://github.com/gauthierpiarrette/highball/releases/download/engine-components/moltenvk-1.4.1-shadow-import-1-shadow-readback-1-x86_64.tar.gz",
+      "sha256": "4ad96a8ea08e0d3a6def2bfb6e0c427b2ce20a4109a0cb431f14957f7a721779",
+      "size": 1679215,
+      "license": "Apache-2.0",
+      "version": "1.4.1+shadow-import-1+shadow-readback-1",
+      "order": 1,
+      "extract": {
+        "subpath": "libMoltenVK.dylib",
+        "into": "frameworks/libMoltenVK.dylib"
+      },
+      "note": "MoltenVK 1.4.1 rebuilt with Highball's shadow-import and shadow-readback patches (spike/patches/moltenvk-shadow-import.patch, spike/patches/moltenvk-shadow-readback.patch, Scripts/build-moltenvk.sh with MVK_PATCHES=\"shadow-import shadow-readback\"). Replaces the Template's libMoltenVK.dylib. Off unless a launch sets MVK_SHADOW_IMPORT=1: with it, Wine's wow64 host-memory imports are backed by a private Metal buffer synced on every submit, which is what makes 32-bit native-Vulkan games (The Sims Legacy Collection) render instead of losing the device on every vkQueueSubmit, and what the GPU writes into that memory with a copy, fill, update or query-results command is copied back to the game's pages when the submission completes."
+    },
+    "d9vk-modern": {
+      "kind": "renderer",
+      "order": 1,
+      "version": "dxvk-macos-3.1-20260916",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/d9vk-dxvk-macos-3.1-20260916/d9vk-dxvk-macos-3.1-20260916.tar.xz",
+      "sha256": "0fabdffde07ef1ef041e95181ca1507db96919cf70acfa91a15c159718ad7611",
+      "size": 9766808,
+      "license": "zlib",
+      "extract": {
+        "subpath": "renderers/d9vk/wine",
+        "into": "renderers/d9vk-modern/wine"
+      },
+      "layout": [
+        "x86_64-windows/d3d9.dll",
+        "i386-windows/d3d9.dll"
+      ],
+      "note": "The metalsharp DXVK-MacOS v3.1-macos1.0 Direct3D 9 (DXVK 3.1 with the Gcenx MoltenVK work), both architectures, stamped as Wine builtins. Not on any launch's search path: the template's DXVK-Kegworks 1.10.4 d9vk stays the Direct3D 9 every game gets. A game's recipe copies this one beside the game's executable with a per-program native override when the row says the newer layer is the one that runs it (RaceRoom, highball-db#60). It rendered RaceRoom for one reporter and drew it in grayscale for another, and froze Five Nights at Freddy's, when the r4 candidate put it on every launch's path, which is why it is opt-in per game."
+    },
+    "winemac": {
+      "kind": "patch",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/winemac-focus-20261006/winemac-focus-20261006.tar.xz",
+      "sha256": "5bf89e7c5c1309d2e4d53c40d70ef98bba33b7d9dbff4e0976524ac537949f08",
+      "size": 162264,
+      "license": "LGPL-2.1+ (Wine; the changes in source form are spike/patches/winemac-sikarugir10.0-focus.patch and spike/patches/winemac-sikarugir10.0-retina.patch)",
+      "version": "20261006",
+      "order": 1,
+      "extract": {
+        "subpath": "winemac.so",
+        "into": "engine/lib/wine/x86_64-unix/winemac.so"
+      },
+      "note": "The Wine archive's winemac.so (sha256 4cbf65e3…) with four byte edits, made and checked by Scripts/build-winemac-focus.sh, re-signed ad hoc under its own identifier: upstream b568eaac4a (no made-up WM_MOUSEACTIVATE when macOS gives a window focus, Wine bug 48121), both halves of CrossOver Hack #18896 (the driver no longer drops the focus event for a window Wine made key), and in macdrv_GetDeviceCaps the shift that doubled HORZRES and VERTRES in retina mode becomes a nop (athei/wine fa43d6db2, highball#261). Replaces the file after the Wine archive unpacks (order 1)."
+    },
+    "wineserver": {
+      "kind": "patch",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/wine10-dep-20261003/wine10-dep-20261003.tar.xz",
+      "sha256": "be0a6de062b21b111c38aaaded76160c75ba3c167f7f6740b31cff3b8902a298",
+      "size": 434608,
+      "license": "LGPL-2.1+ (Wine; the same change in source form, for the CrossOver tree, is highball-engine's patches/0014-msync-unregister-early-return.patch, and for the DEP edit patches/0013-ntdll-nx-compat-from-main-image-permanent-under-rosetta.patch)",
+      "version": "20261003",
+      "order": 1,
+      "extract": {
+        "subpath": "wineserver",
+        "into": "engine/bin/wineserver"
+      },
+      "note": "The Wine archive's wineserver (sha256 6dfe1f9d…) with one byte edit, made and checked by Scripts/build-wine10-dep.sh (the same bytes as wine10-msync-20261001, repackaged), re-signed ad hoc under its own identifier: a wait registration that meets a signaled object at index i unregisters objects 0..i-1 whenever i > 0 (it skipped i = 1 and left object 0 registered). Replaces the file after the Wine archive unpacks (order 1). Shares its archive with the ntdll-unix component, which is downloaded once."
+    },
+    "ntdll-unix": {
+      "kind": "patch",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/wine10-dep-20261003/wine10-dep-20261003.tar.xz",
+      "sha256": "be0a6de062b21b111c38aaaded76160c75ba3c167f7f6740b31cff3b8902a298",
+      "size": 434608,
+      "license": "LGPL-2.1+ (Wine; the same change in source form, for the CrossOver tree, is highball-engine's patches/0014-msync-unregister-early-return.patch, and for the DEP edit patches/0013-ntdll-nx-compat-from-main-image-permanent-under-rosetta.patch)",
+      "version": "20261003",
+      "order": 1,
+      "extract": {
+        "subpath": "ntdll.so",
+        "into": "engine/lib/wine/x86_64-unix/ntdll.so"
+      },
+      "note": "The Wine archive's ntdll.so (sha256 8eae29d1…) with the msync edit of wine10-msync-20261001 plus one more, made and checked by Scripts/build-wine10-dep.sh, re-signed ad hoc under its own identifier: in NtSetInformationProcess the ProcessExecuteFlags case always answers STATUS_ACCESS_DENIED, as Windows's AlwaysOn policy does, so data execution prevention stays on for every process. Before, a single loaded module without IMAGE_DLLCHARACTERISTICS_NX_COMPAT (most 32-bit games from before 2010) turned it off for the whole process, every readable mapping got PROT_EXEC, and under Rosetta a writable and executable page costs a Mach round trip on first touch, so a Direct3D 9 game streaming vertices through DXVK paid for every buffer write (highball#165, athei). Measured on an M4, macOS 27.0, with athei's d3d9stall: r19 spent 48 to 51 s in Lock+write per 1500 frames with two to four stalls over a second, this file 1.3 to 1.7 s with none. A program that writes code into data pages would now fault where it used to run; none is known yet."
+    },
+    "audiobuf": {
+      "kind": "runtime",
+      "url": "https://github.com/gauthierpiarrette/highball-engine/releases/download/audiobuf-20261103/audiobuf-20261103.tar.xz",
+      "sha256": "617b8feb3651227c9c27419e4dc58835e8ca471ef7ce3b13b0ddaea7c067454f",
+      "size": 8124,
+      "license": "MIT (Highball's own, source spike/audiobuf/audiobuf.c)",
+      "version": "20261103",
+      "order": 1,
+      "extract": {
+        "subpath": "libhbaudiobuf.dylib",
+        "into": "frameworks/libhbaudiobuf.dylib"
+      },
+      "note": "Highball's audio library, built by Scripts/build-audiobuf.sh. Bottle.environment inserts it into Wine's processes with DYLD_INSERT_LIBRARIES. It caps an output audio unit's I/O buffer at 5 ms before Wine starts it, so a game that keeps one 10 ms period queued no longer drops audio at 48 kHz (highball#127), and a microphone's too, so Wine no longer drops 32 frames of it nearly every period (highball#350). It limits float output like the last stage of Windows' audio engine, so a game whose mix goes over full scale is turned down instead of clipped at the speakers (highball-db#349). It runs the clock Wine starts for each audio stream under a real-time policy, so a busy Mac wakes the game's audio on time (highball#444), and it moves output on Wine's default device to the Mac's new output when that changes (highball#460). HB_AUDIOBUF=0 in an environment's variables leaves the library out, HB_AUDIOLIMIT=0 keeps it without the limiter, HB_AUDIORT=0 without the real-time clock, HB_AUDIOFOLLOW=0 without following the output."
+    },
+    "mullion": {
+      "kind": "renderer",
+      "url": "https://github.com/dttdrv/mullion/releases/download/v0.5.1/mullion-v0.5.1.tar.gz",
+      "sha256": "7837bc7ce9780131cd66c3d22f87cc1c01d13629ffea3f3772e58cc073fb6f2d",
+      "size": 43757482,
+      "license": "LGPL-2.1-or-later (Mullion, a fork of DXMT; DXMT's notices in its licenses/ folder)",
+      "version": "0.5.1",
+      "optional": true,
+      "experimental": true,
+      "order": 1,
+      "extract": {
+        "subpath": "v0.5.1",
+        "into": "renderers/mullion/wine"
+      },
+      "exclude": [
+        "aarch64-windows",
+        "aarch64-unix",
+        "install.sh"
+      ],
+      "note": "EXPERIMENTAL, never run by this project: Direct3D 10, 11 and 12 straight to Metal (github.com/dttdrv/mullion, release v0.5.1). Used only for games the databases know through Apple's D3DMetal or vkd3d-proton (DirectX 12), in place of D3DMetal, which this engine does not carry. macOS 15 or later; DirectX 12 feature level 12_0 and above needs macOS 26.4, earlier macOS reports 11_1. The archive has DXMT's overlay layout (x86_64-windows, i386-windows, x86_64-unix/winemetal.so); the arm64 folders and the installer script are not unpacked."
+    }
+  },
+  "baseEnv": {
+    "WINEDEBUG": "fixme-all",
+    "DYLD_FALLBACK_LIBRARY_PATH": "${frameworks}:${frameworks}/GStreamer.framework/Versions/1.0/lib",
+    "DYLD_FALLBACK_FRAMEWORK_PATH": "${frameworks}",
+    "GST_PLUGIN_PATH": "${frameworks}/GStreamer.framework/Versions/1.0/lib/gstreamer-1.0"
+  }
+}

@@ -23,7 +23,8 @@ public struct HighballPaths: Sendable {
 
     public init(home: URL? = nil) {
         let env = ProcessInfo.processInfo.environment["HIGHBALL_HOME"].map { URL(fileURLWithPath: $0, isDirectory: true) }
-        let chosen = Self.configuredHome()
+        // Embedded (HIGHBALL_EMBEDDED): Highball's own config file is never read.
+        let chosen = Embedded.isOn ? nil : Self.configuredHome()
         let r = Self.resolve(explicit: home, env: env, configured: chosen,
                              reachable: chosen.map { FileManager.default.fileExists(atPath: $0.path) } ?? false,
                              defaultHome: Self.defaultHome)

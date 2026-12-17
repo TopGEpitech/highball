@@ -19,7 +19,9 @@ public enum MacSteam {
     }
 
     public static var root: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Steam")
+        // Embedded (HIGHBALL_EMBEDDED): Steam for Mac is never read; this folder does not exist.
+        if Embedded.isOn { return HighballPaths().home.appending(path: ".no-mac-steam", directoryHint: .isDirectory) }
+        return FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Steam")
     }
 
     /// Every `steamapps` folder the Mac client installs into, the default one first.

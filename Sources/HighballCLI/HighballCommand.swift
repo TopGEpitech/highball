@@ -8,9 +8,39 @@ package struct HighballCommand: AsyncParsableCommand {
     package static let configuration = CommandConfiguration(
         commandName: "highball",
         abstract: "Highball — run Windows games on Apple Silicon. Free, open, engine-agnostic.",
-        subcommands: [Config.self, Engine.self, Bottle.self, Run.self, LibraryCommand.self, Play.self, QuitCommand.self, PinCommand.self, Recipe.self, Tricks.self, Env.self, Epic.self, GOG.self, Report.self, BugReportCommand.self, Verify.self],
+        subcommands: [Config.self, Engine.self, Bottle.self, Run.self, LibraryCommand.self, Play.self, QuitCommand.self, PinCommand.self, Recipe.self, Tricks.self, Env.self, Epic.self, GOG.self, Report.self, BugReportCommand.self, Verify.self, EmbeddedCommand.self],
         defaultSubcommand: nil
     )
+}
+
+extension HighballCommand {
+    /// The CLI's entry point. `highball embedded …` installs its SIGTERM handling before anything
+    /// is parsed, and a command line the parser refuses still ends with a JSON result line and
+    /// exit status 1 (docs/embedded.md). Everything else is ArgumentParser's usual `main`.
+    package static func runMain(arguments: [String] = Array(CommandLine.arguments.dropFirst())) async {
+        guard arguments.first == "embedded" else { await main(); return }
+        EmbeddedSignals.shared.install(grace: 30)
+        // Tests only (embedded/test-contract.sh): hold the start so a SIGTERM lands before any work.
+        if let pause = ProcessInfo.processInfo.environment["HIGHBALL_EMBEDDED_TEST_DELAY"].flatMap(Double.init), pause > 0, pause <= 10 {
+            try? await Task.sleep(for: .seconds(pause))
+        }
+        let command: ParsableCommand
+        do {
+            command = try parseAsRoot(arguments)
+        } catch {
+            // Help and version are not failures: printed as usual.
+            if exitCode(for: error) == .success { exit(withError: error) }
+            EmbeddedRun.refuse(message(for: error))
+        }
+        do {
+            if var asyncCommand = command as? AsyncParsableCommand { try await asyncCommand.run() }
+            else { var plain = command; try plain.run() }
+        } catch {
+            if exitCode(for: error) == .success { exit(withError: error) }
+            EmbeddedRun.refuse(message(for: error))
+        }
+        Darwin.exit(0)
+    }
 }
 
 func fail(_ message: String) -> Never {

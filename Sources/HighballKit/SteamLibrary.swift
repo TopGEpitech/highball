@@ -23,12 +23,18 @@ public struct SteamGame: Identifiable, Sendable, Hashable {
     /// ACF's LastOwner records it; nil when it has none. Who installed it, not who owns it: two
     /// accounts on one Steam may both own a game (SteamAccounts).
     public let lastOwner: UInt64?
+    /// What an install or update in progress has fetched and has to fetch, from the ACF's
+    /// BytesDownloaded and BytesToDownload; nil when the manifest has none.
+    public let bytesDownloaded: Int64?
+    public let bytesToDownload: Int64?
 
     public init(appid: Int, name: String, installdir: String, sizeOnDisk: Int64, stateFlags: Int, lastPlayed: Date?,
-                libraryRoot: URL? = nil, launcherPath: String? = nil, lastOwner: UInt64? = nil) {
+                libraryRoot: URL? = nil, launcherPath: String? = nil, lastOwner: UInt64? = nil,
+                bytesDownloaded: Int64? = nil, bytesToDownload: Int64? = nil) {
         self.appid = appid; self.name = name; self.installdir = installdir; self.sizeOnDisk = sizeOnDisk
         self.stateFlags = stateFlags; self.lastPlayed = lastPlayed; self.libraryRoot = libraryRoot
         self.launcherPath = launcherPath; self.lastOwner = lastOwner
+        self.bytesDownloaded = bytesDownloaded; self.bytesToDownload = bytesToDownload
     }
 
     /// Installed by a Windows Steam, the one in an environment. A library folder both clients use
@@ -209,7 +215,9 @@ public enum SteamLibrary {
             lastPlayed: played > 0 ? Date(timeIntervalSince1970: played) : nil,
             libraryRoot: libraryRoot,
             launcherPath: fields["LauncherPath"],
-            lastOwner: UInt64(fields["LastOwner"] ?? "").flatMap { $0 == 0 ? nil : $0 }
+            lastOwner: UInt64(fields["LastOwner"] ?? "").flatMap { $0 == 0 ? nil : $0 },
+            bytesDownloaded: Int64(fields["BytesDownloaded"] ?? ""),
+            bytesToDownload: Int64(fields["BytesToDownload"] ?? "")
         )
     }
 }
