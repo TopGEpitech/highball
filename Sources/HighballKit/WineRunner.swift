@@ -162,18 +162,26 @@ public struct WineRunner: Sendable {
         return out
     }
 
-    /// Runs `wine <args>` and waits. `onOutput` receives each line of combined stdout/stderr.
-    @discardableResult
-    public func run(
+    /// What a launch runs with, worked out and logged before the process starts: the environment,
+    /// the log (its header already written) and the working directory. Shared by `run`, which
+    /// waits for the process, and `spawnDetached`, which does not.
+    struct PreparedRun {
+        var processEnvironment: [String: String]
+        var logURL: URL
+        var note: String?
+        var workingDirectory: URL
+    }
+
+    func prepareRun(
         _ args: [String],
-        renderer: Renderer? = nil,
-        extraEnvironment: [String: String] = [:],
-        label: String? = nil,
-        workingDirectory: URL? = nil,
-        restoreMscoreeFirst: Bool = true,
-        headerNote: String? = nil,
-        onOutput: (@Sendable (String) -> Void)? = nil
-    ) async throws -> LaunchResult {
+        renderer: Renderer?,
+        extraEnvironment: [String: String],
+        label: String?,
+        workingDirectory: URL?,
+        restoreMscoreeFirst: Bool,
+        headerNote: String?,
+        onOutput: (@Sendable (String) -> Void)?
+    ) async throws -> PreparedRun {
         await PrefixStops.waitUntilStopped(bottle.url)
         try paths.ensure()
         // A boot that died halfway would leave the bottle's real .NET shim set aside (see
@@ -201,6 +209,7 @@ public struct WineRunner: Sendable {
         let logURL = Self.uniqueLogURL(in: paths.logs, named: "\(stamp)-\(bottle.name)-\(label ?? args.first ?? "wine")")
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
         let logHandle = try FileHandle(forWritingTo: logURL)
+        defer { try? logHandle.close() }
         var header = Self.launchHeader(engine: engine, bottle: bottle,
                                        renderer: resolved.renderer, env: env, args: args)
         if let note = resolved.note {
@@ -215,11 +224,8 @@ public struct WineRunner: Sendable {
             header += "# note: frame generation is off: \(why)\n"
             onOutput?("note: frame generation is off: \(why)")
         }
-        logHandle.write(Data(header.utf8))
+        try? logHandle.write(contentsOf: Data(header.utf8))
 
-        let process = Process()
-        process.executableURL = engine.wineBinary
-        process.arguments = args
         let inherited = ProcessInfo.processInfo.environment.filter {
             !$0.key.hasPrefix("LSFGM_") && $0.key != "DISABLE_LSFGM"
         }
@@ -230,10 +236,36 @@ public struct WineRunner: Sendable {
                 bottle.settings.customEnvironmentKeys + Array(extraEnvironment.keys), in: env
             )
         }
-        process.environment = processEnvironment
         // drive_c only exists after the first wineboot — fall back to the bottle root on fresh prefixes.
-        process.currentDirectoryURL = workingDirectory
+        let cwd = workingDirectory
             ?? (FileManager.default.fileExists(atPath: bottle.driveC.path) ? bottle.driveC : bottle.url)
+        return PreparedRun(processEnvironment: processEnvironment, logURL: logURL, note: resolved.note, workingDirectory: cwd)
+    }
+
+    /// Runs `wine <args>` and waits. `onOutput` receives each line of combined stdout/stderr.
+    @discardableResult
+    public func run(
+        _ args: [String],
+        renderer: Renderer? = nil,
+        extraEnvironment: [String: String] = [:],
+        label: String? = nil,
+        workingDirectory: URL? = nil,
+        restoreMscoreeFirst: Bool = true,
+        headerNote: String? = nil,
+        onOutput: (@Sendable (String) -> Void)? = nil
+    ) async throws -> LaunchResult {
+        let prepared = try await prepareRun(args, renderer: renderer, extraEnvironment: extraEnvironment, label: label,
+                                            workingDirectory: workingDirectory, restoreMscoreeFirst: restoreMscoreeFirst,
+                                            headerNote: headerNote, onOutput: onOutput)
+        let logURL = prepared.logURL
+        let logHandle = try FileHandle(forWritingTo: logURL)
+        _ = try? logHandle.seekToEnd()
+
+        let process = Process()
+        process.executableURL = engine.wineBinary
+        process.arguments = args
+        process.environment = prepared.processEnvironment
+        process.currentDirectoryURL = prepared.workingDirectory
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
@@ -328,7 +360,7 @@ public struct WineRunner: Sendable {
         if status != 0, !gone.isEmpty {
             throw HighballError.engineDamaged(engine: engine.id, files: gone)
         }
-        return LaunchResult(exitStatus: status, duration: duration, log: logURL, note: resolved.note)
+        return LaunchResult(exitStatus: status, duration: duration, log: logURL, note: prepared.note)
     }
 
     /// Runs the executable directly under `wine` (not `start /unix`) so the process stays attached and
@@ -337,6 +369,61 @@ public struct WineRunner: Sendable {
     /// a link the Mac does not see), while `executable` still names the log and the checks.
     @discardableResult
     public func start(_ executable: URL, arguments: [String] = [], renderer: Renderer? = nil, extraEnvironment: [String: String] = [:], workingDirectory: URL? = nil, headerNote: String? = nil, program: String? = nil, onOutput: (@Sendable (String) -> Void)? = nil) async throws -> LaunchResult {
+        let note = try await prepareStart(renderer: renderer, extraEnvironment: extraEnvironment, headerNote: headerNote, onOutput: onOutput)
+        return try await run([program ?? executable.path] + arguments, renderer: renderer, extraEnvironment: extraEnvironment, label: executable.lastPathComponent, workingDirectory: workingDirectory, headerNote: note, onOutput: onOutput)
+    }
+
+    /// The same start as `start`, but the program is not waited for: it runs in a session of its
+    /// own with its output going straight to its log, and outlives this process. For a caller that
+    /// hands a client to the person and goes away (`highball embedded steam-open`). Returns the
+    /// process id and the log.
+    public func startDetached(_ executable: URL, arguments: [String] = [], renderer: Renderer? = nil, extraEnvironment: [String: String] = [:], workingDirectory: URL? = nil, headerNote: String? = nil, onOutput: (@Sendable (String) -> Void)? = nil) async throws -> (pid: pid_t, log: URL) {
+        let note = try await prepareStart(renderer: renderer, extraEnvironment: extraEnvironment, headerNote: headerNote, onOutput: onOutput)
+        let args = [executable.path] + arguments
+        let prepared = try await prepareRun(args, renderer: renderer, extraEnvironment: extraEnvironment, label: executable.lastPathComponent,
+                                            workingDirectory: workingDirectory, restoreMscoreeFirst: true, headerNote: note, onOutput: onOutput)
+        let pid = try Self.spawnDetached(engine.wineBinary, arguments: args, environment: prepared.processEnvironment,
+                                         workingDirectory: prepared.workingDirectory, log: prepared.logURL)
+        return (pid, prepared.logURL)
+    }
+
+    /// posix_spawn in a new session (no terminal signal or process group reaches it), stdin from
+    /// /dev/null, stdout and stderr appended to `log`, and no other descriptor of this process
+    /// inherited, so the child cannot hold a caller's pipe open. A thread reaps it if it ends
+    /// while this process still runs.
+    static func spawnDetached(_ executable: URL, arguments: [String], environment: [String: String],
+                              workingDirectory: URL, log: URL) throws -> pid_t {
+        var actions: posix_spawn_file_actions_t? = nil
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        posix_spawn_file_actions_addopen(&actions, 1, log.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
+        posix_spawn_file_actions_adddup2(&actions, 1, 2)
+        posix_spawn_file_actions_addchdir_np(&actions, workingDirectory.path)
+        var attr: posix_spawnattr_t? = nil
+        posix_spawnattr_init(&attr)
+        defer { posix_spawnattr_destroy(&attr) }
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT))
+        let argv = ([executable.path] + arguments).map { strdup($0) } + [nil]
+        let envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer { argv.forEach { free($0) }; envp.forEach { free($0) } }
+        var pid: pid_t = 0
+        let rc = posix_spawn(&pid, executable.path, &actions, &attr, argv, envp)
+        guard rc == 0 else {
+            if rc == EBADARCH {
+                throw HighballError.failed("Rosetta, Apple's layer for Intel programs, is not working on this Mac, and Highball's Wine engine needs it. In Terminal run: softwareupdate --install-rosetta --agree-to-license, then try again.")
+            }
+            throw HighballError.failed("could not start \(executable.lastPathComponent): \(String(cString: strerror(rc)))")
+        }
+        let child = pid
+        Thread.detachNewThread { var status: Int32 = 0; _ = waitpid(child, &status, 0) }
+        return pid
+    }
+
+    /// What every program start does before Wine runs: the registry and drive syncs, and a restart
+    /// of an idle environment booted under another stack. Returns the note for the log header.
+    func prepareStart(renderer: Renderer?, extraEnvironment: [String: String], headerNote: String?,
+                      onOutput: (@Sendable (String) -> Void)?) async throws -> String? {
         // A stop still running in this prefix would end this launch with it (see PrefixStops).
         await PrefixStops.waitUntilStopped(bottle.url)
         // First, while no server holds the hive: the syncs below start the environment's server.
@@ -385,7 +472,7 @@ public struct WineRunner: Sendable {
             onOutput?("note: \(rebooted)")
             note = [note, rebooted].compactMap { $0 }.joined(separator: "; ")
         }
-        return try await run([program ?? executable.path] + arguments, renderer: renderer, extraEnvironment: extraEnvironment, label: executable.lastPathComponent, workingDirectory: workingDirectory, headerNote: note, onOutput: onOutput)
+        return note
     }
 
     /// Restarts the environment's Wine server before a program launch when the server, and so

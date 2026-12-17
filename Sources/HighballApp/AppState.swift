@@ -3367,19 +3367,16 @@ final class AppState {
             fail(HighballError.failed(String(format: L("%@ is already running."), String(describing: running.title))))
             return
         }
-        let steam = bottle.driveC.appending(path: "Program Files (x86)/Steam/steam.exe")
+        let steam = SteamLaunchPlan.steamExecutable(in: bottle)
         let entry = gameDB[game.appid]
-        // A mode the user set on the environment is respected, as the page promises; the row's
-        // verified mode applies otherwise, and a forced mode (the D3DMetal ask) beats both.
-        let renderer = preferred ?? (bottle.settings.rendererExplicit ? nil : entry?.effectiveRenderer())
-        // Per-game launch args ride the db (e.g. windowed for legacy CS:GO on macOS 26, #21), then
-        // the ones the player set on the game's page (highball#236).
-        let extraArgs = (entry?.effectiveLaunchArgs() ?? []) + (libraryLaunchArgs["steam:\(game.appid)"] ?? [])
-        // The variables this game's recipe scoped to it (highball#198); other games get none of them.
-        let gameEnvironment = bottle.settings.environment(forGame: entry?.id)
-        let markers = SessionWatch.markers(installdir: game.installdir)
-        let folder = game.installdir.isEmpty ? nil : game.installFolder
-            ?? bottle.driveC.appending(path: "Program Files (x86)/Steam/steamapps/common/\(game.installdir)", directoryHint: .isDirectory)
+        // The mode, arguments, variables and markers, decided in HighballKit so the embedded CLI
+        // launches the same way (SteamLaunchPlan).
+        let plan = SteamLaunchPlan(game: game, bottle: bottle, entry: entry, preferred: preferred,
+                                   playerArguments: libraryLaunchArgs["steam:\(game.appid)"] ?? [])
+        let renderer = plan.renderer
+        let gameEnvironment = plan.gameEnvironment
+        let markers = plan.markers
+        let folder = plan.folder
         // The busy sheet covers the start only: Steam's client outlives the game and its launch
         // call says nothing about it, so the game's own processes decide when "starting" ends
         // and a session begins, and the app is free while the game runs (UX plan 0.6).
@@ -3428,7 +3425,7 @@ final class AppState {
             let box = LaunchOutcome()
             let log = logLine(box)
             watchedLaunch(box) {
-                try await runner.start(steam, arguments: ["-silent", "-applaunch", String(game.appid)] + extraArgs, renderer: renderer, extraEnvironment: gameEnvironment, headerNote: note, onOutput: log)
+                try await runner.start(steam, arguments: plan.steamArguments(appid: game.appid), renderer: renderer, extraEnvironment: gameEnvironment, headerNote: note, onOutput: log)
             }
             let handedOff = try await awaitHandoff(box, program: game.name, timeout: 360, exitEndsWait: false) {
                 let processes = await Self.processList()

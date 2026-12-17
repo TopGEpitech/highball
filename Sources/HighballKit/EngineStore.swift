@@ -304,9 +304,13 @@ public struct EngineStore: Sendable {
         _ manifest: EngineManifest,
         accepted: Set<String> = [],
         includeOptional: Bool = true,
-        progress: DownloadProgress? = nil
+        progress: DownloadProgress? = nil,
+        onStage: (@Sendable (_ step: String, _ component: String) -> Void)? = nil
     ) async throws -> InstalledEngine {
         try manifest.validate()
+        // A program driving Highball (HIGHBALL_EMBEDDED) never installs or accepts a licence-gated
+        // renderer (D3DMetal): the acceptance is dropped whatever the caller asked for.
+        let accepted = Embedded.isOn ? [] : accepted
         try paths.ensure()
         // An engine measured only on a newer macOS is neither offered nor installed on an older one (highball#85).
         // The engine picker and the updates filtered on it, but Play's engine ask could still install one: the arm64
@@ -332,7 +336,10 @@ public struct EngineStore: Sendable {
                 if let acceptance = component.acceptance, !accepted.contains(acceptance) { continue }
                 if component.acceptance == nil, !includeOptional { continue }
             }
+            onStage?("download", name)
             let archive = try await download(component, name: name, progress: progress)
+            try Task.checkCancellation()
+            onStage?("extract", name)
             try extract(archive, component: component, name: name, into: staging)
         }
 
@@ -343,7 +350,7 @@ public struct EngineStore: Sendable {
         // a fresh install of r5 dropped the acceptance made on r4). updateEngine() already gathered
         // acceptances this way; doing it here covers every path, including first run and the CLI.
         var saved = manifest
-        saved.acceptedLicenses = Self.acceptances(requested: accepted, installed: (try? installedEngines()) ?? [])
+        saved.acceptedLicenses = Embedded.isOn ? [] : Self.acceptances(requested: accepted, installed: (try? installedEngines()) ?? [])
         try saved.save(to: staging.appending(path: "manifest.json"))
         try linkRuntime(staging)
         try linkSignedLoader(staging, manifest: saved)
@@ -519,7 +526,9 @@ public struct EngineStore: Sendable {
         }
         let scratch = root.appending(path: ".extract-\(name)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-        try Shell.run("/usr/bin/tar", ["-xf", archive.path, "-C", scratch.path])
+        // Excluded paths are never unpacked (bsdtar's --exclude also skips a directory's contents).
+        let excludes = component.archiveExcludes.flatMap { ["--exclude", $0] }
+        try Shell.run("/usr/bin/tar", ["-xf", archive.path, "-C", scratch.path] + excludes)
 
         let source: URL
         if let sub = ex.subpath ?? ex.strip {
@@ -529,6 +538,15 @@ public struct EngineStore: Sendable {
         }
         guard FileManager.default.fileExists(atPath: source.path) else {
             throw HighballError.missing("\(ex.subpath ?? ex.strip ?? "") inside \(archive.lastPathComponent)")
+        }
+        // A path the archive still delivered (a tar that ignored the pattern) stops the install
+        // rather than landing in the engine.
+        for path in component.exclude ?? [] {
+            let left = source.appending(path: path)
+            if (try? FileManager.default.destinationOfSymbolicLink(atPath: left.path)) != nil || FileManager.default.fileExists(atPath: left.path) {
+                try? FileManager.default.removeItem(at: scratch)
+                throw HighballError.failed("component '\(name)' unpacked \(path), which its manifest excludes")
+            }
         }
         // `into` names a directory (a whole overlay) or a single file: a component that replaces
         // one file another component installed, like a patched libMoltenVK.dylib on top of the
@@ -736,12 +754,14 @@ public struct InstalledEngine: Sendable {
     /// Whether the engine carries a renderer at all, licence aside: D3DMetal ships inside the
     /// runtime template and `rendererDir` hides it until the licence is accepted.
     public func ships(_ name: String) -> Bool {
+        if Embedded.isOn, EngineManifest.gatedRenderers[name] != nil { return false }
         let own = renderersDir.appending(path: name, directoryHint: .isDirectory).appending(path: "wine")
         let template = frameworksDir.appending(path: "renderer/\(name)", directoryHint: .isDirectory).appending(path: "wine")
         return FileManager.default.fileExists(atPath: own.path) || FileManager.default.fileExists(atPath: template.path)
     }
 
     public func rendererDir(_ name: String) -> URL? {
+        if Embedded.isOn, EngineManifest.gatedRenderers[name] != nil { return nil }
         if let gate = EngineManifest.gatedRenderers[name], !(manifest.acceptedLicenses ?? []).contains(gate) { return nil }
         let own = renderersDir.appending(path: name, directoryHint: .isDirectory)
         if FileManager.default.fileExists(atPath: own.appending(path: "wine").path) { return own }

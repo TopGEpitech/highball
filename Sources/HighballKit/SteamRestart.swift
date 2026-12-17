@@ -89,7 +89,7 @@ public enum SteamRestart {
             let parts = entry.split(separator: "/")
             return parts.count >= 2 && parts.last == "wine" ? String(parts[parts.count - 2]) : nil
         }
-        for name in ["d3dmetal", "dxmt", "vkd3d", "dxvk"] where dirs.contains(name) { return name }
+        for name in ["d3dmetal", "dxmt", "mullion", "vkd3d", "dxvk"] where dirs.contains(name) { return name }
         return "wined3d"
     }
 

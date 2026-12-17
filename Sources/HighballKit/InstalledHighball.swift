@@ -10,6 +10,8 @@ public enum InstalledHighball {
     public static let bundleID = "app.highball.Highball"
 
     public static func apps() -> [URL] {
+        // A program driving Highball (HIGHBALL_EMBEDDED) never reads an installed Highball.app.
+        if Embedded.isOn { return [] }
         var urls = [URL(fileURLWithPath: "/Applications/Highball.app"),
                     FileManager.default.homeDirectoryForCurrentUser.appending(path: "Applications/Highball.app")]
         if let found = LSCopyApplicationURLsForBundleIdentifier(bundleID as CFString, nil)?.takeRetainedValue() as? [URL] {

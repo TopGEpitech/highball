@@ -16,6 +16,11 @@ public enum Renderer: String, Codable, CaseIterable, Sendable {
     /// timestamp queries (#63) and stops at Shader Model 6.6 (highball-db #6). Built by us with
     /// two patches each; the overlay is the "vkd3d" renderer directory of an engine.
     case vkd3d
+    /// Direct3D 10, 11 and 12 straight to Metal through Mullion (LGPL-2.1+, a fork of DXMT), the
+    /// DirectX 12 route that does not come from Apple. Experimental: shipped only by the embedded
+    /// manifest (embedded/engine-manifest.json) and never chosen by default. Its overlay has DXMT's
+    /// layout (winemetal.so beside the DLLs), so it is used the way DXMT is.
+    case mullion
 
     /// Environment contributed by this renderer, given the engine that hosts it.
     public func environment(engine: InstalledEngine) throws -> [String: String] {
@@ -44,6 +49,11 @@ public enum Renderer: String, Codable, CaseIterable, Sendable {
         case .dxmt:
             guard let dir = engine.rendererDir("dxmt") else { throw HighballError.missing(unavailableReason(in: engine) ?? "dxmt renderer in engine \(engine.id)") }
             env["WINEDLLPATH_PREPEND"] = Self.withD9VK(dir.appending(path: "wine").path, engine: engine)
+        case .mullion:
+            guard let dir = engine.rendererDir("mullion") else { throw HighballError.missing(unavailableReason(in: engine) ?? "mullion renderer in engine \(engine.id)") }
+            env["WINEDLLPATH_PREPEND"] = Self.withD9VK(dir.appending(path: "wine").path, engine: engine)
+            // Its own DXGI, Direct3D 10, 11 and 12 go before Wine's.
+            env["WINEDLLOVERRIDES+"] = "dxgi,d3d10core,d3d11,d3d12,d3d12core=n,b"
         case .d3dmetal:
             // The old text said "(optional component not installed?)" whether the files were absent or
             // merely unlicensed; #61's engine had them, and the reporter went looking for a download.
@@ -115,7 +125,7 @@ public enum Renderer: String, Codable, CaseIterable, Sendable {
 
     /// Whether this mode has a Direct3D 12 a game can use. Wine's own d3d12 (vkd3d over
     /// MoltenVK) creates no device on a Mac, so only the two overlays count.
-    public var servesDirect3D12: Bool { self == .d3dmetal || self == .vkd3d }
+    public var servesDirect3D12: Bool { self == .d3dmetal || self == .vkd3d || self == .mullion }
 
     /// The mode for a program that only has Direct3D 12 (`ProgramNeeds.direct3D12Only`) when
     /// `chosen` cannot serve it: D3DMetal when the engine ships it, licence accepted or still to
@@ -164,7 +174,7 @@ public enum Renderer: String, Codable, CaseIterable, Sendable {
         // After Apple's DirectX 12 fails, the other DirectX 12 route comes before giving up on
         // 12 altogether (#63: a title that D3DMetal crashes may run through vkd3d-proton).
         case .d3dmetal: next = vkd3dAvailable ? .vkd3d : .dxvk
-        case .vkd3d: next = .dxvk
+        case .vkd3d, .mullion: next = .dxvk
         case .dxvk, .wined3d: next = .dxmt
         }
         // Never suggest D3DMetal on an engine that does not ship it (or has not accepted the
@@ -194,7 +204,7 @@ public enum Renderer: String, Codable, CaseIterable, Sendable {
     /// this OS", cs_clear_buffer_uint), so games drew nothing but the cursor (highball#584, Palia on
     /// an M2 Pro). Below it DXMT counts as unavailable, so a new environment starts on DXVK, a
     /// setting falls back with a note, and Play says why.
-    public static let minimumMacOS: [Renderer: Int] = [.dxmt: 15]
+    public static let minimumMacOS: [Renderer: Int] = [.dxmt: 15, .mullion: 15]
 
     /// This Mac's macOS major version.
     public static var hostMacOSMajor: Int { ProcessInfo.processInfo.operatingSystemVersion.majorVersion }
@@ -246,6 +256,7 @@ public enum Renderer: String, Codable, CaseIterable, Sendable {
         case .d3dmetal: return "D3DMetal"
         case .dxvk: return "DXVK"
         case .vkd3d: return "vkd3d-proton"
+        case .mullion: return "Mullion"
         }
     }
 }
@@ -844,7 +855,7 @@ public struct Bottle: Sendable {
             switch r {
             case .dxvk: env["DXVK_FRAME_RATE"] = String(settings.fpsCap)
             case .vkd3d: env["DXVK_FRAME_RATE"] = String(settings.fpsCap); env["VKD3D_FRAME_RATE"] = String(settings.fpsCap)
-            case .dxmt: env["DXMT_CONFIG"] = "d3d11.preferredMaxFrameRate=\(settings.fpsCap);"
+            case .dxmt, .mullion: env["DXMT_CONFIG"] = "d3d11.preferredMaxFrameRate=\(settings.fpsCap);"
             case .d3dmetal:
                 env["DXMT_CONFIG"] = "d3d11.preferredMaxFrameRate=\(settings.fpsCap);" // 32-bit titles on d3dmetal run on dxmt
                 // D3DMetal reads its own cap (D3DMetal 4, the GPTK 4 engines; earlier builds ignore
@@ -921,7 +932,7 @@ public struct Bottle: Sendable {
             let inserted = (env["DYLD_INSERT_LIBRARIES"] ?? "").split(separator: ":").map(String.init)
             env["DYLD_INSERT_LIBRARIES"] = ([dylib] + inserted.filter { $0 != dylib }).joined(separator: ":")
             switch r {
-            case .dxmt, .d3dmetal:
+            case .dxmt, .d3dmetal, .mullion:
                 env["LSFGM_METAL"] = "1"
                 env.removeValue(forKey: "LSFGM_OPENGL")
             case .wined3d:

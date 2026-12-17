@@ -1,0 +1,57 @@
+{
+  "source": "https://github.com/Zagrios/Obelisk/blob/b1b6442ade227836d8082d03894bd480a5d23d15/crates/game-runtime/notes.json",
+  "license": "GPL-3.0 (LICENSE beside this file)",
+  "derivation": "The Steam games whose note in notes.json says the game cannot run on a Mac (can't run, can't be played, stops it from launching), with the anti-cheat the note names. Team Fortress 2 (runs offline) and the non-Steam entries are left out.",
+  "games": [
+    {
+      "steam_appid": 594650,
+      "name": "Hunt: Showdown 1896",
+      "anticheat": "Easy Anti-Cheat"
+    },
+    {
+      "steam_appid": 1172470,
+      "name": "Apex Legends",
+      "anticheat": "Easy Anti-Cheat"
+    },
+    {
+      "steam_appid": 1928420,
+      "name": "Farlight 84",
+      "anticheat": "NetEase Yidun"
+    },
+    {
+      "steam_appid": 578080,
+      "name": "PUBG: BATTLEGROUNDS",
+      "anticheat": "BattlEye"
+    },
+    {
+      "steam_appid": 359550,
+      "name": "Tom Clancy's Rainbow Six Siege X",
+      "anticheat": "BattlEye"
+    },
+    {
+      "steam_appid": 3354750,
+      "name": "skate.",
+      "anticheat": "EA Javelin Anticheat"
+    },
+    {
+      "steam_appid": 3059520,
+      "name": "F1 25",
+      "anticheat": "EA Javelin Anticheat"
+    },
+    {
+      "steam_appid": 4262460,
+      "name": "ROB RUN",
+      "anticheat": "Easy Anti-Cheat"
+    },
+    {
+      "steam_appid": 2507950,
+      "name": "Delta Force",
+      "anticheat": "Anti-Cheat Expert"
+    },
+    {
+      "steam_appid": 1938090,
+      "name": "Call of Duty",
+      "anticheat": "RICOCHET"
+    }
+  ]
+}

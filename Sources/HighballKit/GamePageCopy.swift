@@ -196,6 +196,7 @@ public enum GamePageCopy {
         case .dxvk: return L10n.translate("DXVK (Vulkan on Metal)")
         case .wined3d: return L10n.translate("Wine's own Direct3D")
         case .vkd3d: return L10n.translate("vkd3d-proton (DirectX 12 through Vulkan)")
+        case .mullion: return L10n.translate("Mullion (DirectX 12 on Metal, experimental)")
         }
     }
 

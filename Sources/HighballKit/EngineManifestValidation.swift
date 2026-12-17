@@ -48,6 +48,14 @@ extension EngineManifest {
                     throw HighballError.failed("Component extraction paths must be relative and stay inside the engine folder.")
                 }
             }
+            if let exclude = component.exclude {
+                guard component.extract != nil else {
+                    throw HighballError.failed("Component '\(name)' excludes paths but is not an archive to extract.")
+                }
+                guard exclude.allSatisfy({ Self.isManifestPath($0) && $0.rangeOfCharacter(from: CharacterSet(charactersIn: "*?[]")) == nil }) else {
+                    throw HighballError.failed("Component '\(name)' exclude paths must be plain relative paths inside its source.")
+                }
+            }
         }
     }
 
